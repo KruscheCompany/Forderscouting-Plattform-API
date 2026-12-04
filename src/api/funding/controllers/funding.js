@@ -8,6 +8,11 @@ const { resolveUserAssignedLevels, isFundingVisibleToLevels } = require("../../.
 
 const { createCoreController } = require("@strapi/strapi").factories;
 
+const FUNDING_SOURCES_POPULATE = {
+  fields: ["key", "title"],
+  populate: { logo: { fields: ["url", "name"] } },
+};
+
 module.exports = createCoreController("api::funding.funding", ({ strapi }) => ({
   async find(ctx) {
     const isAdmin = ctx.state.user.role.type === "admin";
@@ -113,6 +118,7 @@ module.exports = createCoreController("api::funding.funding", ({ strapi }) => ({
         },
         federalStates: true,
         landkreise: true,
+        fundingSources: FUNDING_SOURCES_POPULATE,
         municipalities: {
           fields: "*",
           populate: { federalStates: { fields: "*" } },
@@ -358,7 +364,8 @@ module.exports = createCoreController("api::funding.funding", ({ strapi }) => ({
         tags: { fields: ["title", "status", "source"] },
         municipalities: true,
         federalStates: true,
-        landkreise: true
+        landkreise: true,
+        fundingSources: FUNDING_SOURCES_POPULATE
       },
     };
     let newOptions = null;
@@ -370,6 +377,7 @@ module.exports = createCoreController("api::funding.funding", ({ strapi }) => ({
         municipalities: true,
         federalStates: true,
         landkreise: true,
+        fundingSources: FUNDING_SOURCES_POPULATE,
       };
       newOptions.filters = getFundingFilters;
       newOptions.filters.$and.push({

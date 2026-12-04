@@ -1404,7 +1404,8 @@
     "categories": "Kategorien",
     "applicationProcess": "Arbeitsphase",
     "locations": "Municipalities",
-    "unarchive": "Restore from archive"
+    "unarchive": "Restore from archive",
+    "archive": "Archive"
   },
   "projectIdea": "Antragswege",
   "Request to duplicate a document made by | ": "Antrag auf Vervielfältigung eines Dokuments, gestellt von |",
@@ -1937,5 +1938,11 @@
     "atLeastOneRequired": "Select at least one level"
   },
   "System Announcements": "System Announcements",
-  "Ein Projektstatus kann erst gewählt werden, wenn ein Antragsstatus gesetzt ist.": "A project status can only be selected once an application status has been set."
+  "Ein Projektstatus kann erst gewählt werden, wenn ein Antragsstatus gesetzt ist.": "A project status can only be selected once an application status has been set.",
+  "fundingSource": {
+    "fieldLabel": "Funding source",
+    "select": "Select funding sources",
+    "filterTooltip": "Filter by funding source",
+    "clear": "Clear selection"
+  }
 }
