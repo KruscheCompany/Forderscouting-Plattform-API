@@ -1463,7 +1463,8 @@
     "alreadyPrioritized": "Diese Projektidee ist bereits priorisiert.",
     "prioritizeSuccess": "Projektidee erfolgreich priorisiert",
     "removePrioritySuccess": "Projektidee erfolgreich aus der Priorisierung entfernt",
-    "unarchive": "Aus dem Archiv wiederherstellen"
+    "unarchive": "Aus dem Archiv wiederherstellen",
+    "archive": "Archivieren"
   },
   "aiFundingCheck": "Fördermittelcheck",
   "AI funding check": "Fördermittelcheck",
@@ -1937,5 +1938,11 @@
     "atLeastOneRequired": "Mindestens eine Ebene auswählen"
   },
   "System Announcements": "Systemhinweise",
-  "Ein Projektstatus kann erst gewählt werden, wenn ein Antragsstatus gesetzt ist.": "Ein Projektstatus kann erst gewählt werden, wenn ein Antragsstatus gesetzt ist."
+  "Ein Projektstatus kann erst gewählt werden, wenn ein Antragsstatus gesetzt ist.": "Ein Projektstatus kann erst gewählt werden, wenn ein Antragsstatus gesetzt ist.",
+  "fundingSource": {
+    "fieldLabel": "Förderebene",
+    "select": "Förderebene auswählen",
+    "filterTooltip": "Nach Förderebene filtern",
+    "clear": "Auswahl zurücksetzen"
+  }
 }

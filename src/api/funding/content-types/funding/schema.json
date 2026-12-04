@@ -185,6 +185,12 @@
       "relation": "manyToMany",
       "target": "api::landkreis.landkreis",
       "inversedBy": "fundings"
+    },
+    "fundingSources": {
+      "type": "relation",
+      "relation": "manyToMany",
+      "target": "api::funding-source.funding-source",
+      "inversedBy": "fundings"
     }
   }
 }
