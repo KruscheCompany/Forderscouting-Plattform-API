@@ -16,6 +16,15 @@
  * doesn't exist.
  */
 
+const {
+  ROLES,
+  isAdmin: isAdminUser,
+  isGuest: isGuestUser,
+  isMunicipalRole,
+  isDistrictRole,
+  typeOfUser,
+} = require("./roles");
+
 const uniq = (ids) => [...new Set(ids)];
 const idsOf = (records) => (records || []).map((r) => r.id);
 const flatIds = (records, pick) => uniq((records || []).flatMap((r) => idsOf(pick(r))));
@@ -131,7 +140,7 @@ async function loadUserDetail(strapi, userId) {
   return { ...detail, roleType: detail.user?.role?.type ?? null };
 }
 
-const isGuest = (detail) => detail.roleType === "guest";
+const isGuest = (detail) => detail.roleType === ROLES.GUEST;
 
 /**
  * The municipality a user belongs to: a guest's is the one of their
@@ -216,29 +225,111 @@ function pickAssignedLevels(source = {}) {
 
 /**
  * Checks a user's stored anchor against their role. `roleType` is the
- * Strapi role type: "admin" | "authenticated" | "leader" | "guest".
+ * Strapi role type, see ROLES in ./roles.
  *
  * @returns {Promise<null | string>} null when valid, otherwise the German
  *   error message to translate and send back.
  */
 async function validateUserLevels(strapi, { roleType, landkreisId, municipalityId, locationId }) {
-  if (roleType === "guest") {
+  if (roleType === ROLES.GUEST) {
     return locationId && !municipalityId && !landkreisId ? null : "Ein*e Gast muss einem Ort zugeordnet sein";
   }
 
-  if (roleType === "admin" && !landkreisId && !municipalityId && !locationId) return null;
+  if (roleType === ROLES.DISTRICT_LEADER || roleType === ROLES.DISTRICT_USER) {
+    return landkreisId && !municipalityId && !locationId
+      ? null
+      : "Ein*e Landkreis-Benutzer*in muss genau einem Landkreis zugeordnet sein";
+  }
 
-  if (Boolean(municipalityId) === Boolean(landkreisId)) {
-    return "Bitte weisen Sie dem Benutzer eine Verwaltung oder einen Landkreis zu";
+  if (roleType === ROLES.ADMIN) {
+    if (!landkreisId && !municipalityId && !locationId) return null;
+    if (Boolean(municipalityId) === Boolean(landkreisId)) {
+      return "Bitte weisen Sie dem Benutzer eine Verwaltung oder einen Landkreis zu";
+    }
+  } else {
+    // authenticated / leader: exactly a municipality, never a landkreis
+    if (!municipalityId && roleType === ROLES.LEADER && landkreisId) {
+      return "Ein*e Koordinator*in muss einer Verwaltung zugeordnet sein";
+    }
+    if (!municipalityId || landkreisId) return "Bitte weisen Sie dem Benutzer eine Verwaltung zu";
   }
-  if (roleType === "leader" && !municipalityId) {
-    return "Ein*e Koordinator*in muss einer Verwaltung zugeordnet sein";
-  }
+
   if (locationId) {
     const scope = await resolveScope(strapi, { municipalityId, landkreisId });
     if (!scope?.locationIds.includes(locationId)) return "Der gewählte Ort liegt nicht in Ihrer Verwaltung";
   }
   return null;
+}
+
+// Shared by reference (callers compare with ===), so it is deep-frozen: no
+// caller can turn it into a clause that matches something. Strapi deep-clones
+// filters before converting them, so a frozen clause in a filter is fine.
+const NO_PROJECTS = Object.freeze({ id: Object.freeze({ $lt: 0 }) });
+
+const ownProjectClauses = (userId) => [
+  { owner: { id: userId } },
+  { editors: { id: userId } },
+  { readers: { id: userId } },
+];
+
+// Matches either the legacy free-text location or the assigned location
+// relation. Fails closed (matches nothing) if a guest has neither - never
+// silently drops the location restriction.
+function guestLocationClause(detail) {
+  const clauses = [];
+  if (detail.location) clauses.push({ info: { location: detail.location } });
+  if (detail.assignedLocation?.id) clauses.push({ location: { id: detail.assignedLocation.id } });
+  if (clauses.length === 0) return NO_PROJECTS;
+  if (clauses.length === 1) return clauses[0];
+  return { $or: clauses };
+}
+
+/**
+ * The filter that restricts a project query to what `user` may see, to be
+ * pushed into `$and`. Returns null for an admin (no restriction). Fails
+ * closed ({ id: { $lt: 0 } }) when the user has no usable anchor.
+ *
+ * @param {object} user - ctx.state.user ({ id, role: { type } })
+ */
+async function projectScopeClause(strapi, user) {
+  if (isAdminUser(user)) return null;
+
+  const detail = await loadUserDetail(strapi, user.id);
+  if (!detail) return NO_PROJECTS;
+
+  if (isGuestUser(user)) return guestLocationClause(detail);
+
+  // Strict anchors: municipal roles by municipality only, district roles by
+  // landkreis only. Stray other anchors on the profile are not consulted.
+  //
+  // TRANSITIONAL: old landkreis-only `authenticated` users (no municipality)
+  // keep district-level scope until an admin has moved them to
+  // landkreis_user/landkreis_leader. Remove once that is done everywhere.
+  // Leaders never had a landkreis-only form and get no such fallback.
+  const legacyDistrictUser =
+    typeOfUser(user) === ROLES.USER && !detail.municipality && Boolean(detail.landkreis);
+  const districtScoped = isDistrictRole(user) || legacyDistrictUser;
+
+  let anchored;
+  if (districtScoped) anchored = detail.landkreis ? { ...detail, municipality: null } : null;
+  else if (isMunicipalRole(user)) anchored = detail.municipality ? { ...detail, landkreis: null } : null;
+  if (!anchored) return NO_PROJECTS;
+
+  const scope = await resolveDetailAnchorScope(strapi, anchored);
+  if (!scope) return NO_PROJECTS;
+
+  const clauses = [{ municipality: { id: { $in: scope.municipalityIds } } }];
+  if (districtScoped) clauses.push({ landkreis: { id: detail.landkreis.id } });
+  return { $or: [...clauses, ...ownProjectClauses(user.id)] };
+}
+
+async function isProjectInScope(strapi, user, projectId) {
+  if (isAdminUser(user)) return true;
+  const clause = await projectScopeClause(strapi, user);
+  const count = await strapi.db
+    .query("api::project.project")
+    .count({ where: { $and: [{ id: projectId }, clause] } });
+  return count > 0;
 }
 
 module.exports = {
@@ -249,4 +340,7 @@ module.exports = {
   pickAssignedLevels,
   validateUserLevels,
   municipalityOfUser,
+  projectScopeClause,
+  isProjectInScope,
+  NO_PROJECTS,
 };

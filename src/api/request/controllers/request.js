@@ -2,7 +2,9 @@
 
 const { t } = require("../../../utils/i18n");
 const { buildEmailHtml, escapeHtml } = require("../../../utils/email-template");
-const { municipalityOfUser } = require("../../../utils/scope-resolver");
+const { municipalityOfUser, isProjectInScope } = require("../../../utils/scope-resolver");
+const { ROLES, isGuest, isMunicipalLeader } = require("../../../utils/roles");
+const { parseRelationId } = require("../../../utils/relation-id");
 /**
  *  request controller
  */
@@ -11,22 +13,47 @@ const { createCoreController } = require("@strapi/strapi").factories;
 
 module.exports = createCoreController("api::request.request", ({ strapi }) => ({
   async create(ctx) {
+    const data = ctx.request.body.data;
+    const user = ctx.state.user;
+
+    const project = parseRelationId(data?.project);
+    if (project.present) {
+      if (!project.id || !(await isProjectInScope(strapi, user, project.id)))
+        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, für diese Projektidee eine Anfrage zu stellen"));
+      // Store exactly the relation that was checked, in the `{ id }` shape
+      // the request lifecycle (afterCreate) reads.
+      data.project = { id: project.id };
+    }
+    const funding = parseRelationId(data?.funding);
+    if (funding.id) data.funding = { id: funding.id };
+
+    // Who asks and the approval state are decided server-side, never by the
+    // client: access is later granted to `data.user`.
+    data.user = { id: user.id };
+    data.guest = isGuest(user);
+    data.leaderApproved = false;
+    data.approved = false;
+
+    const duplicateFilters = { user: { id: user.id }, type: data.type };
+    if (project.present) duplicateFilters.project = data.project;
+    // Funding relations are not scope-checked; an unparsed form is keyed as sent.
+    else if (funding.present) duplicateFilters.funding = data.funding;
     const exists = await strapi.entityService.findMany("api::request.request", {
-      filters: {
-        ...ctx.request.body.data,
-      },
+      filters: duplicateFilters,
     });
     if (exists.length > 0) {
       ctx.throw(
         400,
         t(ctx, "Request to {type} this document already exists.", {
-          type: ctx.request.body.data.type,
+          type: data.type,
         })
       );
     } else return await super.create(ctx);
   },
   async update(ctx) {
-    if (ctx.state.user.role.type == "leader") {
+    // Guest pre-approval is a municipal-leader step only (there are no
+    // district guests); district leaders approve as document owners below.
+    if (isMunicipalLeader(ctx.state.user)) {
       if (ctx.request.body.data.approved == true) {
         ctx.request.body.data.leaderApproved = true;
         ctx.request.body.data.approved = false;
@@ -80,12 +107,34 @@ module.exports = createCoreController("api::request.request", ({ strapi }) => ({
         }
       );
 
+      if (request.length === 0)
+        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Anfrage anzunehmen."));
+
       const requesterDetail = request[0].user.user_detail;
       const requesterMunicipality = municipalityOfUser({
         ...requesterDetail,
         roleType: request[0].user.role?.type,
       });
-      const leader = !requesterMunicipality ? [] : await strapi.entityService.findMany(
+      // Who is told about the accepted request: the municipal leader of the
+      // requester's municipality, or - for a requester anchored only to a
+      // landkreis (district user, legacy landkreis-only user) - the district
+      // leader of that landkreis. Guests are always anchored by location.
+      const requesterLandkreisId =
+        !requesterMunicipality && request[0].user.role?.type !== ROLES.GUEST
+          ? requesterDetail?.landkreis?.id ?? null
+          : null;
+      let leaderFilters = null;
+      if (requesterMunicipality)
+        leaderFilters = {
+          role: { type: ROLES.LEADER },
+          user_detail: { municipality: { id: requesterMunicipality.id } },
+        };
+      else if (requesterLandkreisId)
+        leaderFilters = {
+          role: { type: ROLES.DISTRICT_LEADER },
+          user_detail: { landkreis: { id: requesterLandkreisId } },
+        };
+      const leader = !leaderFilters ? [] : await strapi.entityService.findMany(
         "plugin::users-permissions.user",
         {
           fields: ["username", "email"],
@@ -99,29 +148,22 @@ module.exports = createCoreController("api::request.request", ({ strapi }) => ({
               },
             },
           },
-          filters: {
-            role: { type: "leader" },
-            user_detail: { municipality: { id: requesterMunicipality.id } },
-          },
+          filters: leaderFilters,
         }
       );
 
-      // return request;
-      if (request.length > 0) {
-        if (
-          request[0].funding != null &&
-          ctx.request.body.data.approved == true
-        )
-          this.acceptFunding(ctx, request[0], leader);
-        else if (
-          request[0].project != null &&
-          ctx.request.body.data.approved == true
-        )
-          this.acceptProject(ctx, request[0], leader);
-        const response = await super.delete(ctx);
-        return response;
-      } else
-        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Anfrage anzunehmen."));
+      if (
+        request[0].funding != null &&
+        ctx.request.body.data.approved == true
+      )
+        this.acceptFunding(ctx, request[0], leader);
+      else if (
+        request[0].project != null &&
+        ctx.request.body.data.approved == true
+      )
+        this.acceptProject(ctx, request[0], leader);
+      const response = await super.delete(ctx);
+      return response;
     }
   },
 

@@ -196,6 +196,12 @@
     },
     "grantNoticeAt": {
       "type": "datetime"
+    },
+    "landkreis": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::landkreis.landkreis",
+      "inversedBy": "projects"
     }
   }
 }

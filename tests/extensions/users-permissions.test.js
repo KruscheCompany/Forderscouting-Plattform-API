@@ -1,29 +1,53 @@
 "use strict";
 
+const mockResolveUserScope = jest.fn();
+
+jest.mock("../../src/utils/scope-resolver", () => ({
+  ...jest.requireActual("../../src/utils/scope-resolver"),
+  resolveUserScope: (...args) => mockResolveUserScope(...args),
+}));
+
 const extend = require("../../src/extensions/users-permissions/strapi-server");
 
 const USER = "plugin::users-permissions.user";
 const DETAIL = "api::user-detail.user-detail";
 
-function makeFakeStrapi({ users = [], callerDetail = { municipality: { id: 1 } }, emailError, detailError, registerError } = {}) {
-  const store = { users: [...users], details: [], nextUserId: 1000, nextDetailId: 2000, calls: [], detailUpdates: [], detailLookups: [], created: [] };
+const ALL_ROLES = [
+  { id: 1, name: "Admin", type: "admin" },
+  { id: 2, name: "user", type: "authenticated" },
+  { id: 3, name: "Guest", type: "guest" },
+  { id: 4, name: "Leader", type: "leader" },
+  { id: 5, name: "Landkreis Leader", type: "landkreis_leader" },
+  { id: 6, name: "Landkreis User", type: "landkreis_user" },
+];
+const LEGACY_ROLES = ALL_ROLES.slice(0, 4);
+
+function makeFakeStrapi({
+  users = [],
+  callerDetail = { municipality: { id: 1 } },
+  emailError,
+  detailError,
+  registerError,
+  roles = ALL_ROLES,
+  existingLeader = null,
+} = {}) {
+  const store = { users: [...users], details: [], nextUserId: 1000, nextDetailId: 2000, calls: [], detailUpdates: [], detailLookups: [], created: [], leaderLookups: [], registerBodies: [], emails: [] };
 
   const strapi = {
     store,
     log: { error: jest.fn(), info: jest.fn(), warn: jest.fn() },
     db: {
       query: (uid) => ({
-        findOne: async () => null,
+        findOne: async ({ where } = {}) => {
+          if (uid !== USER) return null;
+          store.leaderLookups.push(where);
+          return existingLeader;
+        },
         update: async ({ where, data }) => {
           store.detailUpdates.push({ uid, where, data });
           return { id: where.id, ...data };
         },
-        findMany: async () => [
-          { id: 1, name: "Admin" },
-          { id: 2, name: "user" },
-          { id: 3, name: "Guest" },
-          { id: 4, name: "Leader" },
-        ],
+        findMany: async () => roles,
       }),
     },
     entityService: {
@@ -65,6 +89,7 @@ function makeFakeStrapi({ users = [], callerDetail = { municipality: { id: 1 } }
     }),
     controller: () => ({
       register: async (ctx) => {
+        store.registerBodies.push({ ...ctx.request.body });
         if (registerError) throw registerError;
         store.users.push({ id: store.nextUserId++, email: ctx.request.body.email });
       },
@@ -73,8 +98,9 @@ function makeFakeStrapi({ users = [], callerDetail = { municipality: { id: 1 } }
       email: {
         services: {
           email: {
-            send: async () => {
+            send: async (mail) => {
               store.calls.push("send-email");
+              store.emails.push(mail);
               if (emailError) throw emailError;
             },
           },
@@ -85,20 +111,22 @@ function makeFakeStrapi({ users = [], callerDetail = { municipality: { id: 1 } }
   return strapi;
 }
 
-function makeCtx(body = {}) {
+function makeCtx(body = {}, callerType = "admin") {
   return {
     request: { headers: {}, body: { email: "new@example.de", username: "New User", role: "user", municipality: 100, message: "hi", ...body } },
-    state: { user: { id: 1 } },
+    state: { user: { id: 1, role: { type: callerType } } },
     badRequest: jest.fn((message) => ({ badRequest: message })),
+    forbidden: jest.fn((message) => ({ forbidden: message })),
   };
 }
 
-function makeUpdateCtx(data) {
+function makeUpdateCtx(data, callerType = "admin") {
   return {
     request: { headers: {}, body: { data } },
     params: { id: 77 },
-    state: { user: { id: 1 } },
+    state: { user: { id: 1, role: { type: callerType } } },
     badRequest: jest.fn((message) => ({ badRequest: message })),
+    forbidden: jest.fn((message) => ({ forbidden: message })),
   };
 }
 
@@ -110,6 +138,7 @@ function loadPlugin(strapi) {
 
 afterEach(() => {
   delete global.strapi;
+  mockResolveUserScope.mockReset();
 });
 
 describe("user.find", () => {
@@ -256,15 +285,15 @@ describe("user.update anchor", () => {
     expect(data).not.toHaveProperty("assignedLocation");
   });
 
-  it("keeps a landkreis-only user on the landkreis", async () => {
+  it("rejects a landkreis-only user in a municipal role (PAV-218: only district roles anchor on a landkreis)", async () => {
     const strapi = makeFakeStrapi();
     const controller = loadPlugin(strapi);
     const ctx = makeUpdateCtx({ role: "user", landkreis: { id: 10 } });
 
     await controller.update(ctx);
 
-    expect(ctx.badRequest).not.toHaveBeenCalled();
-    expect(strapi.store.detailUpdates[0].data).toEqual({ landkreis: 10, municipality: null, federalState: null });
+    expect(ctx.badRequest).toHaveBeenCalled();
+    expect(strapi.store.detailUpdates).toHaveLength(0);
   });
 
   it("overwrites the profile location of a non-guest only when it was sent", async () => {
@@ -274,12 +303,7 @@ describe("user.update anchor", () => {
       update: async ({ where, data }) => {
         strapi.store.detailUpdates.push({ uid, where, data });
       },
-      findMany: async () => [
-        { id: 1, name: "Admin" },
-        { id: 2, name: "user" },
-        { id: 3, name: "Guest" },
-        { id: 4, name: "Leader" },
-      ],
+      findMany: async () => ALL_ROLES,
     });
     const controller = loadPlugin(strapi);
     const ctx = makeUpdateCtx({ role: "user", municipality: { id: 100 }, assignedLocation: null });
@@ -356,5 +380,290 @@ describe("user.find ordering", () => {
     await controller.find(ctx);
 
     expect(ctx.body.map((u) => u.id)).toEqual([5, 2, 4, 3, 1]);
+  });
+});
+
+describe("user.create role rights (PAV-218)", () => {
+  const ROLE_DENIED = "Sie sind nicht berechtigt, Benutzer*innen mit dieser Rolle anzulegen";
+  const auditLines = (strapi) => strapi.log.info.mock.calls.map(([line]) => line);
+
+  it.each(["admin", "leader", "user", "landkreis_leader", "landkreis_user"])(
+    "forbids a municipal leader to create a %s",
+    async (role) => {
+      const strapi = makeFakeStrapi();
+      const controller = loadPlugin(strapi);
+      const ctx = makeCtx({ role, municipality: 100, landkreis: role.startsWith("landkreis") ? 3 : undefined }, "leader");
+
+      await controller.create(ctx);
+
+      expect(ctx.forbidden).toHaveBeenCalledWith(ROLE_DENIED);
+      expect(strapi.store.users).toHaveLength(0);
+      expect(strapi.store.created).toHaveLength(0);
+      expect(auditLines(strapi)).toContainEqual(expect.stringMatching(/event=user\.create .*result=denied reason=role/));
+    }
+  );
+
+  it.each(["authenticated", "guest", "landkreis_leader", "landkreis_user"])(
+    "forbids a %s caller to create any user",
+    async (callerType) => {
+      const strapi = makeFakeStrapi();
+      const controller = loadPlugin(strapi);
+      const ctx = makeCtx({ role: "guest", municipality: undefined, assignedLocation: { id: 5 } }, callerType);
+
+      await controller.create(ctx);
+
+      expect(ctx.forbidden).toHaveBeenCalledWith(ROLE_DENIED);
+      expect(strapi.store.users).toHaveLength(0);
+    }
+  );
+
+  it("lets a municipal leader invite a guest at a location of their own municipality", async () => {
+    mockResolveUserScope.mockResolvedValue({ locationIds: [5, 6], municipalityIds: [100] });
+    const strapi = makeFakeStrapi();
+    const controller = loadPlugin(strapi);
+    const ctx = makeCtx({ role: "guest", municipality: undefined, assignedLocation: { id: 5 } }, "leader");
+
+    await controller.create(ctx);
+
+    expect(ctx.forbidden).not.toHaveBeenCalled();
+    expect(ctx.badRequest).not.toHaveBeenCalled();
+    expect(mockResolveUserScope).toHaveBeenCalledWith(strapi, 1);
+    expect(strapi.store.users).toHaveLength(1);
+    expect(strapi.store.users[0].role).toEqual({ id: 3 });
+    expect(strapi.store.created[0].assignedLocation).toBe(5);
+  });
+
+  it("forbids a municipal leader to invite a guest at a foreign location", async () => {
+    mockResolveUserScope.mockResolvedValue({ locationIds: [5, 6], municipalityIds: [100] });
+    const strapi = makeFakeStrapi();
+    const controller = loadPlugin(strapi);
+    const ctx = makeCtx({ role: "guest", municipality: undefined, assignedLocation: { id: 99 } }, "leader");
+
+    await controller.create(ctx);
+
+    expect(ctx.forbidden).toHaveBeenCalledWith("Der gewählte Ort liegt nicht in Ihrer Verwaltung");
+    expect(strapi.store.users).toHaveLength(0);
+  });
+
+  it("forbids a municipal leader without a scope to invite a guest", async () => {
+    mockResolveUserScope.mockResolvedValue(null);
+    const strapi = makeFakeStrapi();
+    const controller = loadPlugin(strapi);
+    const ctx = makeCtx({ role: "guest", municipality: undefined, assignedLocation: { id: 5 } }, "leader");
+
+    await controller.create(ctx);
+
+    expect(ctx.forbidden).toHaveBeenCalledWith("Der gewählte Ort liegt nicht in Ihrer Verwaltung");
+    expect(strapi.store.users).toHaveLength(0);
+  });
+
+  it("writes the landkreis_user role id when an admin creates a district user", async () => {
+    const strapi = makeFakeStrapi();
+    const controller = loadPlugin(strapi);
+    const ctx = makeCtx({ role: "landkreis_user", municipality: undefined, landkreis: 3 });
+
+    await controller.create(ctx);
+
+    expect(ctx.badRequest).not.toHaveBeenCalled();
+    expect(ctx.forbidden).not.toHaveBeenCalled();
+    expect(strapi.store.users[0].role).toEqual({ id: 6 });
+    expect(strapi.store.created[0].landkreis).toBe(3);
+  });
+
+  it("writes the admin role id for an admin-created admin (case-insensitive role name)", async () => {
+    const strapi = makeFakeStrapi();
+    const controller = loadPlugin(strapi);
+    const ctx = makeCtx({ role: "Admin", municipality: undefined });
+
+    await controller.create(ctx);
+
+    expect(ctx.badRequest).not.toHaveBeenCalled();
+    expect(strapi.store.users[0].role).toEqual({ id: 1 });
+  });
+
+  it("rejects a second landkreis_leader for the same landkreis", async () => {
+    const strapi = makeFakeStrapi({ existingLeader: { id: 50 } });
+    const controller = loadPlugin(strapi);
+    const ctx = makeCtx({ role: "landkreis_leader", municipality: undefined, landkreis: 3 });
+
+    await controller.create(ctx);
+
+    expect(ctx.badRequest).toHaveBeenCalledWith("Es kann nur eine*n Landkreis-Koordinator*in pro Landkreis geben.");
+    expect(strapi.store.leaderLookups[0]).toEqual({
+      role: { type: "landkreis_leader" },
+      user_detail: { landkreis: 3 },
+    });
+    expect(strapi.store.users).toHaveLength(0);
+  });
+
+  it("still allows only one municipal leader per municipality", async () => {
+    const strapi = makeFakeStrapi({ existingLeader: { id: 50 } });
+    const controller = loadPlugin(strapi);
+    const ctx = makeCtx({ role: "leader", municipality: 100 });
+
+    await controller.create(ctx);
+
+    expect(ctx.badRequest).toHaveBeenCalledWith("Es kann nur eine*n Koordinator*in pro Verwaltung geben.");
+    expect(strapi.store.leaderLookups[0]).toEqual({
+      role: { type: "leader" },
+      user_detail: { municipality: 100 },
+    });
+    expect(strapi.store.users).toHaveLength(0);
+  });
+
+  it("answers 400 instead of crashing when the district roles do not exist yet", async () => {
+    const strapi = makeFakeStrapi({ roles: LEGACY_ROLES });
+    const controller = loadPlugin(strapi);
+    const ctx = makeCtx({ role: "landkreis_user", municipality: undefined, landkreis: 3 });
+
+    await expect(controller.create(ctx)).resolves.not.toThrow();
+
+    expect(ctx.badRequest).toHaveBeenCalledWith("Unbekannte Rolle");
+    expect(strapi.store.users).toHaveLength(0);
+  });
+
+  it("answers 400 for an unknown role name", async () => {
+    const strapi = makeFakeStrapi();
+    const controller = loadPlugin(strapi);
+    const ctx = makeCtx({ role: "superuser" });
+
+    await controller.create(ctx);
+
+    expect(ctx.badRequest).toHaveBeenCalledWith("Unbekannte Rolle");
+    expect(strapi.store.users).toHaveLength(0);
+  });
+});
+
+describe("user.update role rights (PAV-218)", () => {
+  it("forbids a non-admin caller", async () => {
+    const strapi = makeFakeStrapi();
+    const controller = loadPlugin(strapi);
+    const ctx = makeUpdateCtx({ role: "admin", municipality: { id: 100 } }, "leader");
+
+    await controller.update(ctx);
+
+    expect(ctx.forbidden).toHaveBeenCalled();
+    expect(strapi.store.calls).toEqual([]);
+    expect(strapi.store.detailUpdates).toHaveLength(0);
+  });
+
+  it("writes the landkreis_user role id and the landkreis anchor", async () => {
+    const strapi = makeFakeStrapi();
+    const controller = loadPlugin(strapi);
+    const ctx = makeUpdateCtx({ role: "landkreis_user", landkreis: { id: 3 } });
+
+    await controller.update(ctx);
+
+    expect(ctx.badRequest).not.toHaveBeenCalled();
+    expect(strapi.store.edited.role).toEqual({ id: 6 });
+    expect(strapi.store.detailUpdates[0].data).toEqual({ municipality: null, landkreis: 3, federalState: null });
+  });
+
+  it("rejects a second landkreis_leader for the same landkreis, excluding the edited user", async () => {
+    const strapi = makeFakeStrapi({ existingLeader: { id: 50 } });
+    const controller = loadPlugin(strapi);
+    const ctx = makeUpdateCtx({ role: "landkreis_leader", landkreis: { id: 3 } });
+
+    await controller.update(ctx);
+
+    expect(ctx.badRequest).toHaveBeenCalledWith("Es kann nur eine*n Landkreis-Koordinator*in pro Landkreis geben.");
+    expect(strapi.store.leaderLookups[0]).toEqual({
+      id: { $ne: 77 },
+      role: { type: "landkreis_leader" },
+      user_detail: { landkreis: 3 },
+    });
+    expect(strapi.store.calls).toEqual([]);
+  });
+
+  it("answers 400 when the target role does not exist", async () => {
+    const strapi = makeFakeStrapi({ roles: LEGACY_ROLES });
+    const controller = loadPlugin(strapi);
+    const ctx = makeUpdateCtx({ role: "landkreis_leader", landkreis: { id: 3 } });
+
+    await controller.update(ctx);
+
+    expect(ctx.badRequest).toHaveBeenCalledWith("Unbekannte Rolle");
+    expect(strapi.store.calls).toEqual([]);
+  });
+});
+
+describe("user.create body hardening (PAV-218 review)", () => {
+  const ESCALATION = {
+    projectEditor: [1, 2],
+    projectReader: [3],
+    fundingEditor: [4],
+    fundingReader: [5],
+    watchlists: [6],
+    data_concents: [7],
+    confirmed: true,
+    blocked: false,
+  };
+
+  it.each([
+    ["leader", { role: "guest", municipality: undefined, assignedLocation: { id: 5 } }],
+    ["admin", { role: "user", municipality: 100 }],
+  ])("passes only username, email and password to register for a %s caller", async (callerType, body) => {
+    mockResolveUserScope.mockResolvedValue({ locationIds: [5], municipalityIds: [100] });
+    const strapi = makeFakeStrapi();
+    const controller = loadPlugin(strapi);
+    const ctx = makeCtx({ ...body, ...ESCALATION }, callerType);
+
+    await controller.create(ctx);
+
+    expect(ctx.badRequest).not.toHaveBeenCalled();
+    expect(ctx.forbidden).not.toHaveBeenCalled();
+    expect(strapi.store.registerBodies).toHaveLength(1);
+    const sent = strapi.store.registerBodies[0];
+    expect(Object.keys(sent).sort()).toEqual(["email", "password", "username"]);
+    expect(sent).toMatchObject({ email: "new@example.de", username: "New User", password: expect.any(String) });
+    // the rest of the invite still works off the captured body
+    expect(strapi.store.created[0].fullName).toBe("New User");
+    expect(strapi.store.emails[0]).toMatchObject({ to: "new@example.de" });
+    expect(strapi.store.emails[0].html).toContain("hi");
+  });
+
+  it("ignores the free-text location when a leader invites a guest", async () => {
+    mockResolveUserScope.mockResolvedValue({ locationIds: [5], municipalityIds: [100] });
+    const strapi = makeFakeStrapi();
+    const controller = loadPlugin(strapi);
+    const ctx = makeCtx({ role: "guest", municipality: undefined, assignedLocation: { id: 5 }, location: "Anywhere" }, "leader");
+
+    await controller.create(ctx);
+
+    expect(ctx.forbidden).not.toHaveBeenCalled();
+    expect(strapi.store.created[0].location).toBeNull();
+  });
+
+  it("keeps the free-text location when an admin creates a user", async () => {
+    const strapi = makeFakeStrapi();
+    const controller = loadPlugin(strapi);
+    const ctx = makeCtx({ role: "user", municipality: 100, location: "Viöl" });
+
+    await controller.create(ctx);
+
+    expect(strapi.store.created[0].location).toBe("Viöl");
+  });
+
+  it.each([[1], [{ id: 1 }]])("answers 400 for a role sent as an id (%p)", async (role) => {
+    const strapi = makeFakeStrapi();
+    const controller = loadPlugin(strapi);
+    const ctx = makeCtx({ role });
+
+    await controller.create(ctx);
+
+    expect(ctx.badRequest).toHaveBeenCalledWith("Unbekannte Rolle");
+    expect(strapi.store.registerBodies).toHaveLength(0);
+  });
+
+  it("forbids a caller without a role", async () => {
+    const strapi = makeFakeStrapi();
+    const controller = loadPlugin(strapi);
+    const ctx = makeCtx({ role: "guest", municipality: undefined, assignedLocation: { id: 5 } });
+    ctx.state.user = { id: 1 };
+
+    await controller.create(ctx);
+
+    expect(ctx.forbidden).toHaveBeenCalledWith("Sie sind nicht berechtigt, Benutzer*innen mit dieser Rolle anzulegen");
+    expect(strapi.store.registerBodies).toHaveLength(0);
   });
 });

@@ -1,6 +1,8 @@
 "use strict";
 
 const { t } = require("../../../utils/i18n");
+const { isProjectInScope } = require("../../../utils/scope-resolver");
+const { parseRelationId } = require("../../../utils/relation-id");
 /**
  *  watchlist controller
  */
@@ -14,14 +16,19 @@ module.exports = createCoreController(
       ctx.request.body.data.owner = ctx.state.user;
       const body = ctx.request.body.data;
       var exist = false;
-      if (body.hasOwnProperty("project"))
+      const project = parseRelationId(body.project);
+      if (project.present) {
+        if (!project.id || !(await isProjectInScope(strapi, ctx.state.user, project.id)))
+          return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Projektidee zu merken"));
+        // Store exactly the relation that was checked.
+        body.project = { id: project.id };
         exist = await this.checkIfExists(ctx, {
           filters: {
             owner: { id: ctx.state.user.id },
-            project: { id: body.project },
+            project: { id: project.id },
           },
         });
-      else if (body.hasOwnProperty("funding"))
+      } else if (body.hasOwnProperty("funding"))
         exist = await this.checkIfExists(ctx, {
           filters: {
             owner: { id: ctx.state.user.id },

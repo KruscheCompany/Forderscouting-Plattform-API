@@ -1,6 +1,7 @@
 "use strict";
 
 const { t } = require("../../../utils/i18n");
+const { projectScopeClause } = require("../../../utils/scope-resolver");
 /**
  *  municipality controller
  */
@@ -88,6 +89,10 @@ module.exports = createCoreController(
           profile: true,
         },
       };
+      // Every municipality is listed, but only the projects the user may see
+      // are populated (same scope as GET /api/projects; null for admins).
+      const scopeClause = await projectScopeClause(strapi, ctx.state.user);
+      if (scopeClause) filterObj.populate.projects.filters.$and.push(scopeClause);
       const entries = await strapi.entityService.findMany(
         "api::municipality.municipality",
         filterObj

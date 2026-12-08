@@ -1,10 +1,28 @@
 const { t } = require("../../utils/i18n");
 const crypto = require("crypto");
 const { buildEmailHtml } = require("../../utils/email-template");
-const { pickAssignedLevels, validateUserLevels } = require("../../utils/scope-resolver");
+const { pickAssignedLevels, validateUserLevels, resolveUserScope } = require("../../utils/scope-resolver");
 const { auditLog } = require("../../utils/audit-log");
-// The admin form calls the regular role "user"; Strapi's role.type is "authenticated".
-const roleTypeOf = (roleName) => (roleName === "user" ? "authenticated" : roleName);
+const { ROLES, roleTypeOf, typeOfUser, canCreateRole, findRoleIdsByType } = require("../../utils/roles");
+
+const USER_UID = "plugin::users-permissions.user";
+
+// One leader per municipality, one district leader per landkreis.
+const SINGLE_LEADER_RULES = {
+  [ROLES.LEADER]: {
+    level: "municipality",
+    levelId: (levels) => levels.municipalityId,
+    message: "Es kann nur eine*n Koordinator*in pro Verwaltung geben.",
+  },
+  [ROLES.DISTRICT_LEADER]: {
+    level: "landkreis",
+    levelId: (levels) => levels.landkreisId,
+    // A dot-free key: the translation sync re-nests keys on ".", and t() only
+    // resolves flat keys. de.json holds "Es kann nur eine*n Landkreis-Koordinator*in
+    // pro Landkreis geben."
+    message: "districtLeaderSingleLeader",
+  },
+};
 
 module.exports = (plugin, env) => {
   const originalAuthCallback = plugin.controllers.auth.callback;
@@ -114,48 +132,59 @@ module.exports = (plugin, env) => {
     ctx.body = sortedUsers.map((user) => sanitizeOutput(user));
   };
 
+  // The German error message when another user already holds the role at the same level, else null.
+  async function singleLeaderConflict(roleType, levels, excludeUserId) {
+    const rule = SINGLE_LEADER_RULES[roleType];
+    if (!rule) return null;
+    const where = {
+      ...(excludeUserId !== undefined ? { id: { $ne: excludeUserId } } : {}),
+      role: { type: roleType },
+      user_detail: { [rule.level]: rule.levelId(levels) },
+    };
+    const other = await strapi.db.query(USER_UID).findOne({ where });
+    return other ? rule.message : null;
+  }
+
   plugin.controllers.user.create = async (ctx) => {
-    const rolesDB = await strapi.db
-      .query("plugin::users-permissions.role")
-      .findMany({
-        fields: ["name", "id"],
-      });
-
-    var roles = new Object();
-    roles.admin = rolesDB.find((x) => x.name == "Admin").id;
-    roles.user = rolesDB.find((x) => x.name == "user").id;
-    roles.guest = rolesDB.find((x) => x.name == "Guest").id;
-    roles.leader = rolesDB.find((x) => x.name == "Leader").id;
-
-    ctx.request.body.password = generatePassword();
+    // Captured before register() sees the request: only the whitelisted
+    // fields below ever reach Strapi's register, so a caller cannot set
+    // relations such as projectEditor/fundingEditor/watchlists on the user.
+    const body = ctx.request.body || {};
+    const roleIds = await findRoleIdsByType(strapi);
     // The FE sends lowercase role names; older clients sent "Guest"/"Leader".
-    const roleName = String(ctx.request.body.role || "").toLowerCase();
-    const isLeaderInvite = roleName == "leader";
-    const levels = pickAssignedLevels(ctx.request.body);
-    const levelsError = await validateUserLevels(strapi, { roleType: roleTypeOf(roleName), ...levels });
+    const roleType = roleTypeOf(body.role);
+    const roleId = roleType ? roleIds[roleType] : undefined;
+    if (!roleId) return ctx.badRequest(t(ctx, "Unbekannte Rolle"));
+
+    const callerType = typeOfUser(ctx.state.user);
+    if (!canCreateRole(callerType, roleType)) {
+      auditLog(strapi, ctx, "user.create", { result: "denied", reason: "role", targetRole: roleType });
+      return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, Benutzer*innen mit dieser Rolle anzulegen"));
+    }
+
+    const levels = pickAssignedLevels(body);
+    const levelsError = await validateUserLevels(strapi, { roleType, ...levels });
     if (levelsError) return ctx.badRequest(t(ctx, levelsError));
+
+    // A municipal leader only invites guests, and only into their own municipality.
+    if (callerType === ROLES.LEADER) {
+      const scope = await resolveUserScope(strapi, ctx.state.user.id);
+      if (!scope?.locationIds?.includes(Number(levels.locationId))) {
+        auditLog(strapi, ctx, "user.create", { result: "denied", reason: "location", locationId: levels.locationId });
+        return ctx.forbidden(t(ctx, "Der gewählte Ort liegt nicht in Ihrer Verwaltung"));
+      }
+    }
+
     let registeredUser;
     let user_detail;
     try {
-      if (isLeaderInvite) {
-        const leaderExists = await strapi.entityService.findMany(
-          "plugin::users-permissions.user",
-          {
-            fields: ["username", "email"],
-            filters: {
-              role: { type: "leader" },
-              user_detail: { municipality: levels.municipalityId },
-            },
-          }
-        );
-        if (leaderExists && leaderExists.length > 0) {
-          return ctx.badRequest(t(ctx, "Es kann nur eine*n Koordinator*in pro Verwaltung geben."));
-        }
-      }
+      const leaderError = await singleLeaderConflict(roleType, levels);
+      if (leaderError) return ctx.badRequest(t(ctx, leaderError));
 
+      ctx.request.body = { username: body.username, email: body.email, password: generatePassword() };
       await strapi.controller("plugin::users-permissions.auth").register(ctx);
-      registeredUser = await strapi.query("plugin::users-permissions.user").findOne({
-        where: { email: ctx.request.body.email },
+      registeredUser = await strapi.query(USER_UID).findOne({
+        where: { email: body.email },
       });
       const resetPasswordToken = crypto.randomBytes(64).toString("hex");
       user_detail = await strapi.entityService.create(
@@ -166,9 +195,11 @@ module.exports = (plugin, env) => {
             municipality: levels.municipalityId,
             landkreis: levels.landkreisId,
             assignedLocation: levels.locationId,
-            fullName: ctx.request.body.username,
-            location: ctx.request.body.location,
-            categories: ctx.request.body.categories,
+            fullName: body.username,
+            // A guest's scope also matches this free-text location, so only
+            // admins may set it.
+            location: callerType === ROLES.ADMIN ? body.location : null,
+            categories: body.categories,
             notifications: {
               email: {},
               app: {},
@@ -176,13 +207,11 @@ module.exports = (plugin, env) => {
           },
         }
       );
-      var qdata = { resetPasswordToken, user_detail };
-      if (Object.prototype.hasOwnProperty.call(roles, roleName)) qdata.role = { id: roles[roleName] };
-      await strapi.query("plugin::users-permissions.user").update({
+      await strapi.query(USER_UID).update({
         where: { id: registeredUser.id },
-        data: qdata,
+        data: { resetPasswordToken, user_detail, role: { id: roleId } },
       });
-      await sendPwdInEmail(ctx, resetPasswordToken);
+      await sendPwdInEmail(body, resetPasswordToken);
     } catch (error) {
       await rollbackInvite(registeredUser, user_detail);
       return ctx.badRequest(error.message, error.details);
@@ -203,46 +232,31 @@ module.exports = (plugin, env) => {
     }
   }
   plugin.controllers.user.update = async (ctx) => {
-    const rolesDB = await strapi.db
-      .query("plugin::users-permissions.role")
-      .findMany({
-        fields: ["name", "id"],
-      });
+    // Defensive: only admins hold this permission.
+    if (typeOfUser(ctx.state.user) !== ROLES.ADMIN) {
+      auditLog(strapi, ctx, "user.update", { result: "denied", reason: "role", targetUserId: ctx.params.id });
+      return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Aktion durchzuführen"));
+    }
 
-    var roles = new Object();
-    roles.admin = rolesDB.find((x) => x.name == "Admin").id;
-    roles.user = rolesDB.find((x) => x.name == "user").id;
-    roles.guest = rolesDB.find((x) => x.name == "Guest").id;
-    roles.leader = rolesDB.find((x) => x.name == "Leader").id;
-
-    const roleName = ctx.request.body.data.role;
-    ctx.request.body.data.role = { id: roles[roleName] };
-
-    var role = ctx.request.body.data.role.id;
+    const roleIds = await findRoleIdsByType(strapi);
+    const roleType = roleTypeOf(ctx.request.body.data.role);
+    const roleId = roleType ? roleIds[roleType] : undefined;
+    if (!roleId) return ctx.badRequest(t(ctx, "Unbekannte Rolle"));
+    ctx.request.body.data.role = { id: roleId };
 
     const levels = pickAssignedLevels(ctx.request.body.data);
-    const levelsError = await validateUserLevels(strapi, { roleType: roleTypeOf(roleName), ...levels });
+    const levelsError = await validateUserLevels(strapi, { roleType, ...levels });
     if (levelsError) return ctx.badRequest(t(ctx, levelsError));
 
-    if (role == roles.leader) {
-      const otherLeader = await strapi.db.query("plugin::users-permissions.user").findOne({
-        where: {
-          id: { $ne: ctx.params.id },
-          role: { id: roles.leader },
-          user_detail: { municipality: levels.municipalityId },
-        },
-      });
-      if (otherLeader) {
-        return ctx.badRequest(t(ctx, "Es kann nur eine*n Koordinator*in pro Verwaltung geben."));
-      }
-    }
+    const leaderError = await singleLeaderConflict(roleType, levels, ctx.params.id);
+    if (leaderError) return ctx.badRequest(t(ctx, leaderError));
 
     await strapi.service("plugin::users-permissions.user").edit(ctx.params.id, ctx.request.body.data);
     const [userDetail] = await strapi.entityService.findMany("api::user-detail.user-detail", {
       fields: ["fullName"],
       filters: { user: { id: ctx.params.id } },
     });
-    const isGuest = role == roles.guest;
+    const isGuest = roleType === ROLES.GUEST;
     const sentLocation = Object.prototype.hasOwnProperty.call(ctx.request.body.data, "assignedLocation");
     // Only the anchor is stored; federalState is cleared explicitly so legacy
     // values disappear. A non-guest's assignedLocation is an optional profile
@@ -307,14 +321,14 @@ module.exports = (plugin, env) => {
     }
     return retVal;
   }
-  async function sendPwdInEmail(ctx, resetPasswordToken) {
+  async function sendPwdInEmail(body, resetPasswordToken) {
     await strapi.plugins["email"].services.email.send({
-      to: ctx.request.body.email,
+      to: body.email,
       from: process.env.DEF_FROM,
       replyTo: process.env.DEF_FROM,
       subject: "Willkommen bei förderscouting-plattform",
       html: buildEmailHtml({
-        bodyHtml: ctx.request.body.message,
+        bodyHtml: body.message,
         cta: {
           label: "Passwort zurücksetzen",
           url: `${process.env.RESET_PWD_PAGE}${resetPasswordToken}`,

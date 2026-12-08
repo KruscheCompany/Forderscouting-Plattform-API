@@ -5,7 +5,9 @@ const {
   resolveUserScope,
   municipalityOfUser,
   pickAssignedLevels,
+  projectScopeClause,
 } = require("../../../utils/scope-resolver");
+const { ROLES, isAdmin, isMunicipalLeader } = require("../../../utils/roles");
 /**
  *  user-detail controller
  */
@@ -351,6 +353,27 @@ module.exports = createCoreController(
       if (ctx.state.user.role.type == "admin")
         return await this.adminOverview(ctx);
       // let projects = await strapi.controller("api::project.project").find(ctx);
+      const projectFilters = {
+        $or: [
+          { owner: { id: ctx.state.user.id } },
+          { editors: { id: ctx.state.user.id } },
+          { readers: { id: ctx.state.user.id } },
+          { visibility: "listed only" },
+          { visibility: "all users" },
+        ],
+        $and: [
+          {
+            $or: [
+              { published: true },
+              { $and: [{ published: false }, { owner: { id: ctx.state.user.id } }] },
+            ],
+          },
+          { archived: false },
+        ],
+      };
+      // Same project scope as GET /api/projects (null only for admins).
+      const scopeClause = await projectScopeClause(strapi, ctx.state.user);
+      if (scopeClause) projectFilters.$and.push(scopeClause);
       let projects = await strapi.entityService.findMany(
         "api::project.project",
         {
@@ -362,47 +385,7 @@ module.exports = createCoreController(
             "plannedEnd",
             "updatedAt"
           ],
-          filters: {
-            $or: [
-              {
-                owner: { id: ctx.state.user.id },
-              },
-              {
-                editors: { id: ctx.state.user.id },
-              },
-              {
-                readers: { id: ctx.state.user.id },
-              },
-              {
-                visibility: "listed only",
-              },
-              {
-                visibility: "all users",
-              },
-            ],
-            $and: [
-              {
-                $or: [
-                  {
-                    published: true,
-                  },
-                  {
-                    $and: [
-                      {
-                        published: false,
-                      },
-                      {
-                        owner: { id: ctx.state.user.id },
-                      },
-                    ],
-                  },
-                ],
-              },
-              {
-                archived: false,
-              },
-            ],
-          },
+          filters: projectFilters,
           populate: {
             owner: {
               fields: ["username"],
@@ -726,7 +709,9 @@ module.exports = createCoreController(
       if (userSettings.dataRequests && type != "guest") {
         var requests = await this._getRequests(ctx);
       }
-      if (["admin", "leader"].includes(type)) {
+      // Guest join requests are a municipal-leader inbox; there are no
+      // district guests, so district leaders don't get one.
+      if (isAdmin(ctx.state.user) || isMunicipalLeader(ctx.state.user)) {
         if (userSettings.userJoinRequest) {
           var guest = await this._getGuestsRequests(ctx, type, userDetails);
         }
@@ -1004,7 +989,7 @@ module.exports = createCoreController(
         filters: {},
       };
 
-      if (type === "leader") {
+      if (type === ROLES.LEADER) {
         const scope = await resolveUserScope(strapi, userId);
         const locationIds = scope?.locationIds ?? [];
         const inScope = { assignedLocation: { id: { $in: locationIds } } };
@@ -1072,7 +1057,9 @@ module.exports = createCoreController(
         read_notifications: { populate: ["user"] },
       };
 
-      if (ctx.state.user.role.type === "leader") {
+      // Guest pre-approval is municipal-leader only; district leaders see
+      // requests as document owners (else branch), like a regular user.
+      if (isMunicipalLeader(ctx.state.user)) {
         fields.push("guest", "leaderApproved");
 
         const leaderScope = await resolveUserScope(strapi, userId);

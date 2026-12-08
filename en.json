@@ -1657,6 +1657,22 @@
   "Bitte weisen Sie dem Benutzer eine Verwaltung oder einen Landkreis zu": "Please assign an administration or a district to the user",
   "Ein*e Gast muss einem Ort zugeordnet sein": "A guest must be assigned to a location",
   "Der gewählte Ort liegt nicht in Ihrer Verwaltung": "The selected location is not part of your administration",
+  "Diese Verwaltung gehört nicht zu Ihrem Landkreis": "This administration is not part of your district",
+  "projectCreateNoMunicipalityUsers": "This administration has no users yet. A project can only be created once it has users.",
+  "Ein Projekt kann nicht gleichzeitig einer Verwaltung und einem Landkreis zugeordnet werden": "A project cannot belong to an administration and a district at the same time",
+  "Der gewählte Ort liegt nicht in Ihrem Landkreis": "The selected location is not part of your district",
+  "Bitte wählen Sie eine*n Benutzer*in dieser Verwaltung aus": "Please select a user of this administration",
+  "Ihrem Konto ist keine Verwaltung zugewiesen": "Your account is not assigned to an administration",
+  "Ihrem Konto ist kein Landkreis zugewiesen": "Your account is not assigned to a district",
+  "Nur die Landkreisleitung darf die Priorisierung ändern": "Only the district leader may change the prioritization",
+  "prioritizedProjectMunicipalityListReadOnly": "The prioritization of an administration can only be changed by its coordinator.",
+  "prioritizedProjectNotInDistrict": "This project idea does not belong to your district.",
+  "Unbekannte Rolle": "Unknown role",
+  "Sie sind nicht berechtigt, Benutzer*innen mit dieser Rolle anzulegen": "You are not allowed to create users with this role",
+  "districtLeaderSingleLeader": "There can only be one district coordinator per district.",
+  "Ein*e Landkreis-Benutzer*in muss genau einem Landkreis zugeordnet sein": "A district user must be assigned to exactly one district",
+  "Bitte weisen Sie dem Benutzer eine Verwaltung zu": "Please assign the user to an administration",
+  "projectOutsideLocationAccess": "You do not have access to projects outside your location.",
   "Es kann nur eine*n Koordinator*in pro Verwaltung geben": {
     "": "There can only be one coordinator per administration."
   },
@@ -1816,6 +1832,8 @@
   "Sie sind nicht berechtigt, diese Priorisierung zu entfernen": {
     "": "You are not authorized to remove this prioritization."
   },
+  "Sie sind nicht berechtigt, für diese Projektidee eine Anfrage zu stellen": "You are not authorized to submit a request for this project idea",
+  "Sie sind nicht berechtigt, diese Projektidee zu merken": "You are not authorized to add this project idea to your watchlist",
   "Sie sind nicht berechtigt, diese Projektdetails anzuzeigen": "You are not authorized to view these project details",
   "Sie sind nicht berechtigt, diese Projektdetails zu bearbeiten": "You are not authorized to edit these project details",
   "Sie sind nicht berechtigt, diese Projektidee zu archivieren": {

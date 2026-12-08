@@ -1657,6 +1657,22 @@
   "Bitte weisen Sie dem Benutzer eine Verwaltung oder einen Landkreis zu": "Bitte weisen Sie dem Benutzer eine Verwaltung oder einen Landkreis zu",
   "Ein*e Gast muss einem Ort zugeordnet sein": "Ein*e Gast muss einem Ort zugeordnet sein",
   "Der gewählte Ort liegt nicht in Ihrer Verwaltung": "Der gewählte Ort liegt nicht in Ihrer Verwaltung",
+  "Diese Verwaltung gehört nicht zu Ihrem Landkreis": "Diese Verwaltung gehört nicht zu Ihrem Landkreis",
+  "projectCreateNoMunicipalityUsers": "Diese Verwaltung hat noch keine Benutzer*innen. Ein Projekt kann erst angelegt werden, wenn es dort Benutzer*innen gibt.",
+  "Ein Projekt kann nicht gleichzeitig einer Verwaltung und einem Landkreis zugeordnet werden": "Ein Projekt kann nicht gleichzeitig einer Verwaltung und einem Landkreis zugeordnet werden",
+  "Der gewählte Ort liegt nicht in Ihrem Landkreis": "Der gewählte Ort liegt nicht in Ihrem Landkreis",
+  "Bitte wählen Sie eine*n Benutzer*in dieser Verwaltung aus": "Bitte wählen Sie eine*n Benutzer*in dieser Verwaltung aus",
+  "Ihrem Konto ist keine Verwaltung zugewiesen": "Ihrem Konto ist keine Verwaltung zugewiesen",
+  "Ihrem Konto ist kein Landkreis zugewiesen": "Ihrem Konto ist kein Landkreis zugewiesen",
+  "Nur die Landkreisleitung darf die Priorisierung ändern": "Nur die Landkreisleitung darf die Priorisierung ändern",
+  "prioritizedProjectMunicipalityListReadOnly": "Die Priorisierung einer Verwaltung kann nur von deren Koordinator*in geändert werden.",
+  "prioritizedProjectNotInDistrict": "Diese Projektidee gehört nicht zu Ihrem Landkreis.",
+  "Unbekannte Rolle": "Unbekannte Rolle",
+  "Sie sind nicht berechtigt, Benutzer*innen mit dieser Rolle anzulegen": "Sie sind nicht berechtigt, Benutzer*innen mit dieser Rolle anzulegen",
+  "districtLeaderSingleLeader": "Es kann nur eine*n Landkreis-Koordinator*in pro Landkreis geben.",
+  "Ein*e Landkreis-Benutzer*in muss genau einem Landkreis zugeordnet sein": "Ein*e Landkreis-Benutzer*in muss genau einem Landkreis zugeordnet sein",
+  "Bitte weisen Sie dem Benutzer eine Verwaltung zu": "Bitte weisen Sie dem Benutzer eine Verwaltung zu",
+  "projectOutsideLocationAccess": "Sie haben keinen Zugriff auf Projekte außerhalb Ihres Standorts.",
   "Es kann nur eine*n Koordinator*in pro Verwaltung geben": {
     "": "Es kann nur eine*n Koordinator*in pro Verwaltung geben."
   },
@@ -1816,6 +1832,8 @@
   "Sie sind nicht berechtigt, diese Priorisierung zu entfernen": {
     "": "Sie sind nicht berechtigt, diese Priorisierung zu entfernen."
   },
+  "Sie sind nicht berechtigt, für diese Projektidee eine Anfrage zu stellen": "Sie sind nicht berechtigt, für diese Projektidee eine Anfrage zu stellen",
+  "Sie sind nicht berechtigt, diese Projektidee zu merken": "Sie sind nicht berechtigt, diese Projektidee zu merken",
   "Sie sind nicht berechtigt, diese Projektdetails anzuzeigen": "Sie sind nicht berechtigt, diese Projektdetails anzuzeigen",
   "Sie sind nicht berechtigt, diese Projektdetails zu bearbeiten": "Sie sind nicht berechtigt, diese Projektdetails zu bearbeiten",
   "Sie sind nicht berechtigt, diese Projektidee zu archivieren": {
