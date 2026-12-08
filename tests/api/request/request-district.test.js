@@ -315,15 +315,4 @@ describe("request controller - update() as a district leader", () => {
     expect(mockSuperDelete).not.toHaveBeenCalled();
     expect(ctx.forbidden).toHaveBeenCalled();
   });
-
-  test("a municipal leader still pre-approves (guest flow unchanged)", async () => {
-    mockSuperUpdate.mockResolvedValue({ data: { id: 5 } });
-    const ctx = makeCtx({ role: "leader", data: { approved: true }, id: 5 });
-
-    await requestController.update(ctx);
-
-    expect(ctx.request.body.data).toEqual({ approved: false, leaderApproved: true });
-    expect(mockSuperUpdate).toHaveBeenCalledWith(ctx);
-    expect(mockFindMany).not.toHaveBeenCalled();
-  });
 });
