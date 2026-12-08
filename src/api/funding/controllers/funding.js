@@ -8,6 +8,8 @@ const { resolveUserAssignedLevels, isFundingVisibleToLevels } = require("../../.
 
 const { createCoreController } = require("@strapi/strapi").factories;
 
+const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
 const FUNDING_SOURCES_POPULATE = {
   fields: ["key", "title"],
   populate: { logo: { fields: ["url", "name"] } },
@@ -139,12 +141,15 @@ module.exports = createCoreController("api::funding.funding", ({ strapi }) => ({
     else return entry;
   },
   async create(ctx) {
-    ctx.request.body.data.owner = ctx.state.user;
-    let entity = await super.create(ctx);
-    return entity;
+    const data = ctx.request.body?.data;
+    if (!isPlainObject(data)) return ctx.badRequest(t(ctx, "invalidRequestData"));
+    data.owner = ctx.state.user.id;
+    return await super.create(ctx);
   },
   async update(ctx) {
-    delete ctx.request.body.data.owner;
+    const data = ctx.request.body?.data;
+    if (!isPlainObject(data)) return ctx.badRequest(t(ctx, "invalidRequestData"));
+    delete data.owner;
     let filters = {
       $or: [
         {
