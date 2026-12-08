@@ -21,6 +21,7 @@ const {
 const { resolveCreateTarget, loadOwnAnchor } = require("../../../utils/project-create-target");
 const { auditLog } = require("../../../utils/audit-log");
 const { PROJECT_STATUSES, COUNTED_FILTER, isApproved, isCounted } = require("../../../utils/project-status");
+const { ApplicationError } = require("@strapi/utils").errors;
 const { createCoreController } = require("@strapi/strapi").factories;
 
 // A legacy free-text Ort that was never linked to a location record reaches
@@ -737,15 +738,21 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     );
     return entries;
   },
-  async duplicateProjectFromRequest(ctx, payload) {
-    var ctxlikeObj = {
-      state: JSON.parse(JSON.stringify(ctx.state)),
-      params: JSON.parse(JSON.stringify(ctx.params)),
+  // Throws on any failure so the request controller keeps the request and
+  // sends no acceptance mail.
+  async duplicateProjectFromRequest(ctx, request) {
+    const unavailable = () => {
+      throw new ApplicationError(t(ctx, "projectDuplicateUnavailable"));
     };
-    ctxlikeObj.params.id = payload.project.id;
-    var project = await this.findOne(ctxlikeObj);
-    payload.project = project;
-    await this.duplicateProject(ctx, payload);
+    const project = await this.findOne({
+      state: { user: ctx.state.user },
+      params: { id: request.project.id },
+      request: ctx.request,
+      forbidden: unavailable,
+      notFound: unavailable,
+    });
+    if (!isProjectRecord(project)) unavailable();
+    return await this.duplicateProject(ctx, { ...request, project });
   },
   async duplicateProjectDirectly(ctx) {
     var userInfo = await strapi
@@ -832,13 +839,9 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       project.municipality = null;
       project.landkreis = districtLandkreisId;
     }
-    try {
-      return await strapi.entityService.create("api::project.project", {
-        data: project,
-      });
-    } catch (e) {
-      return ctx.badRequest(e);
-    }
+    return await strapi.entityService.create("api::project.project", {
+      data: project,
+    });
   },
   async totalDuplications() {
     return await strapi.db.query("api::project.project").count({

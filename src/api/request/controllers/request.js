@@ -228,15 +228,8 @@ module.exports = createCoreController("api::request.request", ({ strapi }) => ({
   },
   async acceptProject(ctx, request, leader) {
     await this._grantAccess("api::project.project", request.project.id, request);
-    if (request.type == "duplicate") {
-      try {
-        await strapi
-          .controller("api::project.project")
-          .duplicateProjectFromRequest(ctx, request);
-      } catch (e) {
-        return ctx.badRequest(e);
-      }
-    }
+    if (request.type == "duplicate")
+      await strapi.controller("api::project.project").duplicateProjectFromRequest(ctx, request);
 
     if (
       request &&

@@ -8,6 +8,7 @@ const mockSuperDelete = jest.fn();
 const mockEmailSend = jest.fn();
 const mockResolveUserScope = jest.fn();
 const mockLogError = jest.fn();
+const mockDuplicateFromRequest = jest.fn();
 
 jest.mock("../../../src/utils/scope-resolver", () => ({
   ...jest.requireActual("../../../src/utils/scope-resolver"),
@@ -19,6 +20,7 @@ const mockStrapi = {
   db: { connection: { context: { raw: mockRaw } } },
   plugins: { email: { services: { email: { send: mockEmailSend } } } },
   log: { error: mockLogError },
+  controller: () => ({ duplicateProjectFromRequest: mockDuplicateFromRequest }),
 };
 
 jest.mock("@strapi/strapi", () => ({
@@ -216,6 +218,34 @@ describe("owner approval of guest requests waits for the leader", () => {
     ]);
     expect(ctx.forbidden).toHaveBeenCalledWith(NOT_ALLOWED_DE);
     expect(mockEntityUpdate).not.toHaveBeenCalled();
+    expect(mockSuperDelete).not.toHaveBeenCalled();
+  });
+});
+
+describe("approving a duplicate request", () => {
+  test("creates the copy, notifies the guest and deletes the request", async () => {
+    mockFindMany
+      .mockResolvedValueOnce([requestRow({ type: "duplicate", project: ownedProject, roleType: "guest" })])
+      .mockResolvedValue([]);
+    mockDuplicateFromRequest.mockResolvedValue({ id: 99 });
+    const ctx = makeCtx();
+
+    await requestController.update(ctx);
+
+    expect(mockDuplicateFromRequest).toHaveBeenCalledWith(ctx, expect.objectContaining({ id: 5, type: "duplicate" }));
+    expect(mockEmailSend).toHaveBeenCalled();
+    expect(mockSuperDelete).toHaveBeenCalled();
+  });
+
+  test("a failed copy keeps the request, sends no mail and reaches the caller", async () => {
+    mockFindMany
+      .mockResolvedValueOnce([requestRow({ type: "duplicate", project: ownedProject, roleType: "guest" })])
+      .mockResolvedValue([]);
+    mockDuplicateFromRequest.mockRejectedValue(new Error("copy failed"));
+
+    await expect(requestController.update(makeCtx())).rejects.toThrow("copy failed");
+
+    expect(mockEmailSend).not.toHaveBeenCalled();
     expect(mockSuperDelete).not.toHaveBeenCalled();
   });
 });

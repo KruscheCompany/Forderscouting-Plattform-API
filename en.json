@@ -2032,5 +2032,6 @@
   "userDeleteOnlyOwn": "You cannot delete any account other than your own.",
   "userDeleteHasData": "Data is linked to this account. Transfer this data first.",
   "invalidRequestData": "The request does not contain valid data.",
-  "projectStatusNeedsApplicationStatus": "A project status can only be selected once an application status has been set."
+  "projectStatusNeedsApplicationStatus": "A project status can only be selected once an application status has been set.",
+  "projectDuplicateUnavailable": "The project idea can no longer be duplicated. It is archived or no longer available."
 }

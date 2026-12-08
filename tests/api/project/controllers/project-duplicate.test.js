@@ -212,6 +212,81 @@ describe("duplicateProjectDirectly - through the scoped findOne", () => {
   });
 });
 
+describe("duplicateProjectFromRequest - approving a duplicate request", () => {
+  const OWNER = 77;
+  const REQUESTER = 4;
+  const ownerCtx = () => ({
+    params: { id: 5 },
+    request: { headers: { "accept-language": "de" } },
+    state: { user: { id: OWNER, role: { type: "authenticated" } } },
+  });
+  const makeRequest = () => ({
+    id: 5,
+    type: "duplicate",
+    project: { id: 8, title: "Idee" },
+    user: { id: REQUESTER, role: { type: "authenticated" }, user_detail: { fullName: "R", municipality: { id: 50 } } },
+  });
+
+  beforeEach(() => {
+    mockFindMany.mockImplementation(async (uid) => {
+      if (uid !== "api::project.project") return [{ id: OWNER, municipality: { id: 50 }, landkreis: null }];
+      return [{ id: 8, title: "Idee", visibility: "listed only", owner: { id: OWNER }, municipality: { id: 50 }, categories: [] }];
+    });
+  });
+
+  test("creates the copy for the requester and leaves the request untouched", async () => {
+    const request = makeRequest();
+
+    await projectController.duplicateProjectFromRequest(ownerCtx(), request);
+
+    expect(createdData().owner).toBe(REQUESTER);
+    expect(createdData().dupFrom).toEqual({ id: 8 });
+    expect(request.project).toEqual({ id: 8, title: "Idee" });
+  });
+
+  test("an original the owner can no longer load (e.g. archived) is a 400, not a TypeError", async () => {
+    mockFindMany.mockImplementation(async (uid) =>
+      uid === "api::project.project" ? [] : [{ id: OWNER, municipality: { id: 50 }, landkreis: null }]
+    );
+
+    const attempt = projectController.duplicateProjectFromRequest(ownerCtx(), makeRequest());
+
+    await expect(attempt).rejects.toMatchObject({
+      name: "ApplicationError",
+      message: "Die Projektidee kann nicht mehr dupliziert werden. Sie ist archiviert oder nicht mehr verfügbar.",
+    });
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  test("a failing create reaches the caller instead of being returned as a response", async () => {
+    mockCreate.mockRejectedValue(new Error("both levels set"));
+
+    await expect(projectController.duplicateProjectFromRequest(ownerCtx(), makeRequest())).rejects.toThrow("both levels set");
+  });
+});
+
+describe("duplicateProjectDirectly - create failure", () => {
+  test("is not swallowed into a 400 carrying the raw error", async () => {
+    mockUserDetailFind.mockResolvedValue({ fullName: "A" });
+    mockFindMany.mockImplementation(async (uid) =>
+      uid === "api::project.project"
+        ? [{ id: 8, title: "Idee", visibility: "all users", owner: { id: 77 }, municipality: null, categories: [] }]
+        : []
+    );
+    mockCreate.mockRejectedValue(new Error("db down"));
+    const ctx = {
+      params: { id: 8 },
+      request: { headers: {} },
+      state: { user: { id: 1, role: { type: "admin" } } },
+      forbidden: jest.fn(),
+      badRequest: jest.fn(),
+    };
+
+    await expect(projectController.duplicateProjectDirectly(ctx)).rejects.toThrow("db down");
+    expect(ctx.badRequest).not.toHaveBeenCalled();
+  });
+});
+
 describe("hasEditRole", () => {
   const makeCtx = (userId) => ({
     params: { id: 8 },

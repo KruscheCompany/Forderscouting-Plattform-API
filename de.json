@@ -2032,5 +2032,6 @@
   "userDeleteOnlyOwn": "Sie können kein anderes Konto als Ihr eigenes löschen.",
   "userDeleteHasData": "Mit diesem Konto sind Daten verknüpft. Übertragen Sie diese Daten zuerst.",
   "invalidRequestData": "Die Anfrage enthält keine gültigen Daten.",
-  "projectStatusNeedsApplicationStatus": "Ein Projektstatus kann erst gewählt werden, wenn ein Antragsstatus gesetzt ist."
+  "projectStatusNeedsApplicationStatus": "Ein Projektstatus kann erst gewählt werden, wenn ein Antragsstatus gesetzt ist.",
+  "projectDuplicateUnavailable": "Die Projektidee kann nicht mehr dupliziert werden. Sie ist archiviert oder nicht mehr verfügbar."
 }
