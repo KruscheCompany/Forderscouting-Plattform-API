@@ -1962,5 +1962,6 @@
     "select": "Förderebene auswählen",
     "filterTooltip": "Nach Förderebene filtern",
     "clear": "Auswahl zurücksetzen"
-  }
+  },
+  "requestSingleDocument": "Eine Anfrage muss sich auf genau ein Dokument beziehen."
 }

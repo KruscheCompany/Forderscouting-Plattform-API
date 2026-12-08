@@ -17,6 +17,11 @@ module.exports = createCoreController("api::request.request", ({ strapi }) => ({
     const user = ctx.state.user;
 
     const project = parseRelationId(data?.project);
+    const funding = parseRelationId(data?.funding);
+    // Approval grants whichever document the request names, so it must name
+    // exactly one, in a form whose id is the one stored.
+    if (project.present === funding.present || (funding.present && !funding.id))
+      return ctx.badRequest(t(ctx, "requestSingleDocument"));
     if (project.present) {
       if (!project.id || !(await isProjectInScope(strapi, user, project.id)))
         return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, für diese Projektidee eine Anfrage zu stellen"));
@@ -24,8 +29,7 @@ module.exports = createCoreController("api::request.request", ({ strapi }) => ({
       // the request lifecycle (afterCreate) reads.
       data.project = { id: project.id };
     }
-    const funding = parseRelationId(data?.funding);
-    if (funding.id) data.funding = { id: funding.id };
+    if (funding.present) data.funding = { id: funding.id };
 
     // Who asks and the approval state are decided server-side, never by the
     // client: access is later granted to `data.user`.
@@ -36,8 +40,7 @@ module.exports = createCoreController("api::request.request", ({ strapi }) => ({
 
     const duplicateFilters = { user: { id: user.id }, type: data.type };
     if (project.present) duplicateFilters.project = data.project;
-    // Funding relations are not scope-checked; an unparsed form is keyed as sent.
-    else if (funding.present) duplicateFilters.funding = data.funding;
+    else duplicateFilters.funding = data.funding;
     const exists = await strapi.entityService.findMany("api::request.request", {
       filters: duplicateFilters,
     });
@@ -101,13 +104,16 @@ module.exports = createCoreController("api::request.request", ({ strapi }) => ({
                 role: { fields: ["type"] },
               },
             },
-            funding: { fields: ["title"] },
-            project: { fields: ["title"] },
+            funding: { fields: ["title"], populate: { owner: { fields: ["id"] } } },
+            project: { fields: ["title"], populate: { owner: { fields: ["id"] } } },
           },
         }
       );
 
-      if (request.length === 0)
+      // Acceptance grants the funding before the project, so the approver
+      // must own that document, not merely either one.
+      const granted = request[0]?.funding ?? request[0]?.project;
+      if (!granted || granted.owner?.id !== ctx.state.user.id)
         return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Anfrage anzunehmen."));
 
       const requesterDetail = request[0].user.user_detail;

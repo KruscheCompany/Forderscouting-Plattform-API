@@ -25,6 +25,7 @@ const MESSAGES = {
   prioritizedProjectMunicipalityListReadOnly:
     "Die Priorisierung einer Verwaltung kann nur von deren Koordinator*in geändert werden.",
   prioritizedProjectNotInDistrict: "Diese Projektidee gehört nicht zu Ihrem Landkreis.",
+  requestSingleDocument: "Eine Anfrage muss sich auf genau ein Dokument beziehen.",
   "Unbekannte Rolle": "Unbekannte Rolle",
   "Sie sind nicht berechtigt, Benutzer*innen mit dieser Rolle anzulegen":
     "Sie sind nicht berechtigt, Benutzer*innen mit dieser Rolle anzulegen",

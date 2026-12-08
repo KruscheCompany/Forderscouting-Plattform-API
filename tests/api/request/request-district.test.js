@@ -250,7 +250,7 @@ describe("request controller - update() as a district leader", () => {
         role: { type: "landkreis_user" },
       },
       funding: null,
-      project: { id: 3, title: "P" },
+      project: { id: 3, title: "P", owner: { id: 7 } },
     },
   ];
 

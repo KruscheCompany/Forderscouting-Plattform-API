@@ -38,7 +38,7 @@ function requestRow(userDetail, roleType = "guest") {
       type: "view",
       user: { id: 9, username: "guest", email: "g@example.com", user_detail: userDetail, role: { type: roleType } },
       funding: null,
-      project: { id: 3, title: "P" },
+      project: { id: 3, title: "P", owner: { id: 1 } },
     },
   ];
 }

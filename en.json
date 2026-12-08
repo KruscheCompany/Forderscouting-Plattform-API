@@ -1962,5 +1962,6 @@
     "select": "Select funding sources",
     "filterTooltip": "Filter by funding source",
     "clear": "Clear selection"
-  }
+  },
+  "requestSingleDocument": "A request must refer to exactly one document."
 }
