@@ -75,6 +75,9 @@ module.exports = createCoreController("api::request.request", ({ strapi }) => ({
         filters: {
           approved: false,
           id: ctx.params.id,
+          // A guest's request reaches the owner only after the municipal leader
+          // pre-approved it; old rows can have guest = NULL.
+          $and: [{ $or: [{ guest: false }, { guest: { $null: true } }, { leaderApproved: true }] }],
           $or: [
             {
               project: {

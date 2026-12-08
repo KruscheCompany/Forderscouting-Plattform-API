@@ -201,3 +201,21 @@ describe("municipal leader: guest pre-approval only for guests in their municipa
     expect(mockSuperDelete).toHaveBeenCalled();
   });
 });
+
+describe("owner approval of guest requests waits for the leader", () => {
+  test("the owner lookup only matches non-guest or leader-approved requests", async () => {
+    mockFindMany.mockResolvedValueOnce([]).mockResolvedValue([]);
+    const ctx = makeCtx();
+
+    await requestController.update(ctx);
+
+    const [uid, query] = mockFindMany.mock.calls[0];
+    expect(uid).toBe("api::request.request");
+    expect(query.filters.$and).toEqual([
+      { $or: [{ guest: false }, { guest: { $null: true } }, { leaderApproved: true }] },
+    ]);
+    expect(ctx.forbidden).toHaveBeenCalledWith(NOT_ALLOWED_DE);
+    expect(mockEntityUpdate).not.toHaveBeenCalled();
+    expect(mockSuperDelete).not.toHaveBeenCalled();
+  });
+});
