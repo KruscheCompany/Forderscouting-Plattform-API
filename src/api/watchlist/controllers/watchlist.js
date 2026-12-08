@@ -3,6 +3,7 @@
 const { t } = require("../../../utils/i18n");
 const { isProjectInScope, projectScopeClause } = require("../../../utils/scope-resolver");
 const { parseRelationId } = require("../../../utils/relation-id");
+const { fundingVisibleClause } = require("../../../utils/funding-visibility");
 /**
  *  watchlist controller
  */
@@ -27,6 +28,8 @@ module.exports = createCoreController(
         body.project = { id: project.id };
         target = { project: { id: project.id } };
       } else {
+        if (!(await this._isFundingVisible(ctx.state.user, funding.id)))
+          return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Förder-Kurzinfo zu merken"));
         body.funding = { id: funding.id };
         target = { funding: { id: funding.id } };
       }
@@ -42,6 +45,15 @@ module.exports = createCoreController(
     async update(ctx) {
       return ctx.forbidden(t(ctx, "watchlistReadOnly"));
     },
+    async _isFundingVisible(user, fundingId) {
+      const visible = fundingVisibleClause(user);
+      if (!visible) return true;
+      const found = await strapi.entityService.findMany("api::funding.funding", {
+        fields: ["id"],
+        filters: { $and: [{ id: fundingId }, visible] },
+      });
+      return found.length > 0;
+    },
     async findOne(ctx) {
       const [entry] = await strapi.entityService.findMany("api::watchlist.watchlist", {
         filters: { id: ctx.params.id, owner: { id: ctx.state.user.id } },
@@ -50,13 +62,14 @@ module.exports = createCoreController(
     },
     async find(ctx) {
       const scope = await projectScopeClause(strapi, ctx.state.user);
+      const fundingVisible = fundingVisibleClause(ctx.state.user);
       const entries = await strapi.entityService.findMany(
         "api::watchlist.watchlist",
         {
           filters: {
             owner: { id: ctx.state.user.id },
             $or: [
-              { funding: { archived: false } },
+              { funding: { $and: [{ archived: false }, ...(fundingVisible ? [fundingVisible] : [])] } },
               { project: { $and: [{ archived: false }, ...(scope ? [scope] : [])] } },
             ],
           },

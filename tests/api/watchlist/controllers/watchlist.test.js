@@ -34,6 +34,21 @@ const OUT_OF_SCOPE_DE = "Sie sind nicht berechtigt, diese Projektidee zu merken"
 const OUT_OF_SCOPE_EN = "You are not authorized to add this project idea to your watchlist";
 const SINGLE_DOCUMENT_DE = "Ein Merklisteneintrag muss sich auf genau ein Dokument beziehen.";
 const READ_ONLY_DE = "Merklisteneinträge können nicht geändert werden.";
+const FUNDING_NOT_VISIBLE_DE = "Sie sind nicht berechtigt, diese Förder-Kurzinfo zu merken";
+// Same rule as the funding list: discoverable, and published unless it is the caller's own.
+const FUNDING_VISIBLE_TO_7 = {
+  $and: [
+    {
+      $or: [
+        { owner: { id: 7 } },
+        { editors: { id: 7 } },
+        { readers: { id: 7 } },
+        { visibility: { $in: ["listed only", "all users"] } },
+      ],
+    },
+    { $or: [{ published: true }, { owner: { id: 7 } }] },
+  ],
+};
 
 function makeCtx({ role = "landkreis_user", userId = 7, data = {}, lang = "de", id } = {}) {
   return {
@@ -101,16 +116,41 @@ describe("watchlist controller - create() project scope", () => {
     expect(mockSuperCreate).not.toHaveBeenCalled();
   });
 
-  test("a funding is stored as the parsed { id } without a project scope check", async () => {
-    mockFindMany.mockResolvedValueOnce([]);
+  test("a funding the caller may see is stored as the parsed { id }", async () => {
+    mockFindMany.mockResolvedValueOnce([{ id: 4 }]).mockResolvedValueOnce([]);
     mockSuperCreate.mockResolvedValue({ data: { id: 2 } });
     const ctx = makeCtx({ data: { funding: "4" } });
 
     await watchlistController.create(ctx);
 
     expect(mockIsProjectInScope).not.toHaveBeenCalled();
+    const [uid, visibilityQuery] = mockFindMany.mock.calls[0];
+    expect(uid).toBe("api::funding.funding");
+    expect(visibilityQuery.filters).toEqual({ $and: [{ id: 4 }, FUNDING_VISIBLE_TO_7] });
     expect(ctx.request.body.data.funding).toEqual({ id: 4 });
-    expect(mockFindMany.mock.calls[0][1].filters).toEqual({ owner: { id: 7 }, funding: { id: 4 } });
+    expect(mockFindMany.mock.calls[1][1].filters).toEqual({ owner: { id: 7 }, funding: { id: 4 } });
+    expect(mockSuperCreate).toHaveBeenCalledWith(ctx);
+  });
+
+  test("a funding the caller may not see cannot be watched", async () => {
+    mockFindMany.mockResolvedValueOnce([]);
+    const ctx = makeCtx({ data: { funding: 4 } });
+
+    await watchlistController.create(ctx);
+
+    expect(ctx.forbidden).toHaveBeenCalledWith(FUNDING_NOT_VISIBLE_DE);
+    expect(mockSuperCreate).not.toHaveBeenCalled();
+  });
+
+  test("an admin watches any funding without a visibility lookup", async () => {
+    mockFindMany.mockResolvedValueOnce([]);
+    mockSuperCreate.mockResolvedValue({ data: { id: 2 } });
+    const ctx = makeCtx({ role: "admin", data: { funding: 4 } });
+
+    await watchlistController.create(ctx);
+
+    expect(mockFindMany).toHaveBeenCalledTimes(1);
+    expect(mockFindMany.mock.calls[0][0]).toBe("api::watchlist.watchlist");
     expect(mockSuperCreate).toHaveBeenCalledWith(ctx);
   });
 
@@ -209,7 +249,7 @@ describe("watchlist controller - entries of other users stay out of reach", () =
     expect(mockCount).toHaveBeenCalledWith({ where: { owner: { id: 7 } } });
   });
 
-  test("find limits watched projects to the caller's project scope", async () => {
+  test("find limits watched projects to the caller's scope and fundings to the visible ones", async () => {
     const scope = { municipality: { id: { $in: [6] } } };
     mockProjectScopeClause.mockResolvedValue(scope);
     mockFindMany.mockResolvedValue([]);
@@ -220,16 +260,22 @@ describe("watchlist controller - entries of other users stay out of reach", () =
     expect(mockProjectScopeClause).toHaveBeenCalledWith(mockStrapi, ctx.state.user);
     expect(mockFindMany.mock.calls[0][1].filters).toEqual({
       owner: { id: 7 },
-      $or: [{ funding: { archived: false } }, { project: { $and: [{ archived: false }, scope] } }],
+      $or: [
+        { funding: { $and: [{ archived: false }, FUNDING_VISIBLE_TO_7] } },
+        { project: { $and: [{ archived: false }, scope] } },
+      ],
     });
   });
 
-  test("an admin's watched projects are not scope-limited", async () => {
+  test("an admin's watched projects and fundings are not limited", async () => {
     mockProjectScopeClause.mockResolvedValue(null);
     mockFindMany.mockResolvedValue([]);
 
     await watchlistController.find(makeCtx({ role: "admin" }));
 
-    expect(mockFindMany.mock.calls[0][1].filters.$or[1]).toEqual({ project: { $and: [{ archived: false }] } });
+    expect(mockFindMany.mock.calls[0][1].filters.$or).toEqual([
+      { funding: { $and: [{ archived: false }] } },
+      { project: { $and: [{ archived: false }] } },
+    ]);
   });
 });

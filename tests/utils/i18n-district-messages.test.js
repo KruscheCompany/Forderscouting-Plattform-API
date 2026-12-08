@@ -28,6 +28,7 @@ const MESSAGES = {
   requestSingleDocument: "Eine Anfrage muss sich auf genau ein Dokument beziehen.",
   watchlistSingleDocument: "Ein Merklisteneintrag muss sich auf genau ein Dokument beziehen.",
   watchlistReadOnly: "Merklisteneinträge können nicht geändert werden.",
+  "Sie sind nicht berechtigt, diese Förder-Kurzinfo zu merken": "Sie sind nicht berechtigt, diese Förder-Kurzinfo zu merken",
   "Unbekannte Rolle": "Unbekannte Rolle",
   "Sie sind nicht berechtigt, Benutzer*innen mit dieser Rolle anzulegen":
     "Sie sind nicht berechtigt, Benutzer*innen mit dieser Rolle anzulegen",
