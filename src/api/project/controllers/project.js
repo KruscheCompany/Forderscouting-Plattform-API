@@ -308,10 +308,10 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     const user = ctx.state.user;
     const data = ctx.request.body?.data;
     if (!data || typeof data !== "object" || Array.isArray(data)) {
-      return ctx.badRequest(t(ctx, "Bitte wählen Sie einen Ort aus"));
+      return ctx.badRequest(t(ctx, "invalidRequestData"));
     }
     if (data.visibility === REMOVED_VISIBILITY) {
-      return ctx.badRequest(t(ctx, "Die Sichtbarkeit „nur für mich“ gibt es nicht mehr."));
+      return ctx.badRequest(t(ctx, "projectVisibilityOnlyForMeRemoved"));
     }
     // Only admins and district roles can create a district-level project,
     // which needs no Ort; everyone else is refused before any lookup.
@@ -342,7 +342,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
   async update(ctx) {
     delete ctx.request.body.data.owner;
     if (ctx.request.body.data.visibility === REMOVED_VISIBILITY) {
-      return ctx.badRequest(t(ctx, "Die Sichtbarkeit „nur für mich“ gibt es nicht mehr."));
+      return ctx.badRequest(t(ctx, "projectVisibilityOnlyForMeRemoved"));
     }
     if (
       Object.prototype.hasOwnProperty.call(ctx.request.body.data, "location") &&
@@ -358,7 +358,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       const effectiveStatus = sentStatus !== undefined ? sentStatus : stored && stored.status;
       if (!effectiveStatus) {
         return ctx.badRequest(
-          t(ctx, "Ein Projektstatus kann erst gewählt werden, wenn ein Antragsstatus gesetzt ist.")
+          t(ctx, "projectStatusNeedsApplicationStatus")
         );
       }
     }
@@ -400,7 +400,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
           result: "denied",
           reason: "not-leader",
         });
-        return ctx.forbidden(t(ctx, "Nur die Gemeindeleitung darf Projektideen archivieren."));
+        return ctx.forbidden(t(ctx, "projectArchiveLeaderOnly"));
       }
       // A municipal leader archives projects of their municipality, a district
       // leader the district-level projects of their landkreis.
@@ -411,7 +411,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
           result: "denied",
           reason: isDistrictLeader(user) ? "no-landkreis-scope" : "no-municipality-scope",
         });
-        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Projektidee zu archivieren. Keine Gemeinde zugewiesen."));
+        return ctx.forbidden(t(ctx, "projectArchiveNoMunicipalityAssigned"));
       }
       const entry = await strapi.entityService.findMany(
         "api::project.project",
@@ -428,7 +428,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
           result: "denied",
           reason: "outside-scope",
         });
-        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Projektidee zu archivieren."));
+        return ctx.forbidden(t(ctx, "projectArchiveForbidden"));
       }
       auditLog(strapi, ctx, "project.archive", {
         projectId: ctx.params.id,
@@ -553,7 +553,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     if (!isAdmin) {
       const clause = await projectScopeClause(strapi, ctx.state.user);
       if (clause === NO_PROJECTS) {
-        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, auf archivierte Projektideen zuzugreifen. Keine Gemeinde zugewiesen."));
+        return ctx.forbidden(t(ctx, "projectArchivedNoMunicipalityAssigned"));
       }
       this._applyScope(filters, clause);
     }
@@ -710,7 +710,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       };
     } catch (error) {
       strapi.log.error(error);
-      ctx.throw(500, t(ctx, "An internal error occurred. Please try again later."));
+      ctx.throw(500, t(ctx, "internalError"));
     }
   },
   async publicFind() {
@@ -898,7 +898,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       if (!isAdmin) {
         const clause = await projectScopeClause(strapi, ctx.state.user);
         if (clause === NO_PROJECTS) {
-          return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, auf diese Projekte zuzugreifen. Keine Gemeinde zugewiesen."));
+          return ctx.forbidden(t(ctx, "projectsNoMunicipalityAssigned"));
         }
         this._applyScope(baseFilters, clause);
       }
@@ -1038,7 +1038,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       };
     } catch (error) {
       strapi.log.error(error);
-      ctx.throw(500, t(ctx, "An internal error occurred. Please try again later."));
+      ctx.throw(500, t(ctx, "internalError"));
     }
   },
 
@@ -1082,7 +1082,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       if (!isAdmin) {
         const clause = await projectScopeClause(strapi, ctx.state.user);
         if (clause === NO_PROJECTS) {
-          return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, auf diese Projekte zuzugreifen. Keine Gemeinde zugewiesen."));
+          return ctx.forbidden(t(ctx, "projectsNoMunicipalityAssigned"));
         }
         this._applyScope(baseFilters, clause);
       }
@@ -1138,7 +1138,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       return entries;
     } catch (error) {
       strapi.log.error(error);
-      ctx.throw(500, t(ctx, "An internal error occurred. Please try again later."));
+      ctx.throw(500, t(ctx, "internalError"));
     }
   },
 
@@ -1369,7 +1369,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       }
     } catch (error) {
       strapi.log.error(error);
-      ctx.throw(500, t(ctx, "An internal error occurred. Please try again later."));
+      ctx.throw(500, t(ctx, "internalError"));
     }
   },
 
@@ -1380,14 +1380,14 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     // itself (token type Full access, or Custom with this action selected).
     const isApiToken = ctx.state.auth && ctx.state.auth.strategy && ctx.state.auth.strategy.name === "api-token";
     if (!isApiToken) {
-      return ctx.unauthorized(t(ctx, "Dieser Endpunkt erfordert einen gültigen API-Token."));
+      return ctx.unauthorized(t(ctx, "apiTokenRequired"));
     }
 
     const projectId = ctx.params.projectId;
     const fundings = ctx.request.body && ctx.request.body.data && ctx.request.body.data.fundings;
 
     if (!Array.isArray(fundings) || fundings.length === 0) {
-      return ctx.badRequest(t(ctx, "data.fundings muss ein nicht-leeres Array sein."));
+      return ctx.badRequest(t(ctx, "fundingSuggestionsFundingsRequired"));
     }
 
     const project = await strapi.entityService.findOne("api::project.project", projectId, {
@@ -1567,11 +1567,11 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     );
 
     if (!suggestion || !suggestion.project || suggestion.project.id !== Number(projectId)) {
-      return ctx.notFound(t(ctx, "Funding suggestion not found"));
+      return ctx.notFound(t(ctx, "fundingSuggestionNotFound"));
     }
 
     if (suggestion.status !== "notified") {
-      return ctx.badRequest(t(ctx, "Dieser Vorschlag wurde bereits bearbeitet."));
+      return ctx.badRequest(t(ctx, "fundingSuggestionAlreadyHandled"));
     }
 
     await strapi.entityService.update("api::funding-suggestion.funding-suggestion", suggestion.id, {

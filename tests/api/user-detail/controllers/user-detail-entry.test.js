@@ -126,7 +126,7 @@ describe("user-detail controller - update() Ort", () => {
 
     const result = await controller.update(ctx);
 
-    expect(result.forbidden).toBe("You can't update this entry for this user.");
+    expect(result.forbidden).toBe("Sie können diesen Eintrag für diesen Benutzer nicht ändern.");
     expect(mockSuperUpdate).not.toHaveBeenCalled();
   });
 

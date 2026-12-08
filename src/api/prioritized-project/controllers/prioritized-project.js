@@ -174,7 +174,7 @@ module.exports = createCoreController(
       // so an operator object or a connect/set form must not get through.
       const { id: projectId } = parseRelationId(ctx.request.body?.data?.project);
       if (!projectId) {
-        return ctx.badRequest(t(ctx, "Projekt-ID fehlt."));
+        return ctx.badRequest(t(ctx, "prioritizedProjectMissingProject"));
       }
 
       const project = await strapi.entityService.findMany("api::project.project", {
@@ -196,7 +196,7 @@ module.exports = createCoreController(
         filters: { project: { id: projectId }, [key]: { id: listId } },
       });
       if (existing.length > 0) {
-        return ctx.badRequest(t(ctx, "Diese Projektidee ist bereits priorisiert."));
+        return ctx.badRequest(t(ctx, "prioritizedProjectAlreadyPrioritized"));
       }
 
       const currentEntries = await strapi.entityService.findMany(UID, {
@@ -234,7 +234,7 @@ module.exports = createCoreController(
         filters: { id: ctx.params.id, [key]: { id: target[key] } },
       });
       if (entry.length === 0) {
-        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Priorisierung zu entfernen."));
+        return ctx.forbidden(t(ctx, "prioritizedProjectRemoveForbidden"));
       }
 
       return await strapi.entityService.delete(UID, ctx.params.id);
@@ -254,7 +254,7 @@ module.exports = createCoreController(
 
       const order = ctx.request.body?.order;
       if (!Array.isArray(order) || order.length === 0) {
-        return ctx.badRequest(t(ctx, "Reihenfolge fehlt."));
+        return ctx.badRequest(t(ctx, "prioritizedProjectMissingOrder"));
       }
 
       const ownRows = await strapi.entityService.findMany(UID, {
@@ -262,7 +262,7 @@ module.exports = createCoreController(
         fields: ["id"],
       });
       if (ownRows.length !== order.length) {
-        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Reihenfolge zu setzen."));
+        return ctx.forbidden(t(ctx, "prioritizedProjectReorderForbidden"));
       }
 
       for (let i = 0; i < order.length; i++) {

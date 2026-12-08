@@ -20,7 +20,7 @@ module.exports = createCoreController(UID, ({ strapi }) => ({
     const notice = await strapi.entityService.findOne('api::system-notice.system-notice', noticeId, {
       fields: ['id'],
     });
-    if (!notice) return ctx.notFound(t(ctx, 'Hinweis nicht gefunden'));
+    if (!notice) return ctx.notFound(t(ctx, "readNotificationNotFound"));
 
     const userId = ctx.state.user.id;
     const entry =

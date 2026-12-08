@@ -37,7 +37,7 @@ module.exports = createCoreController(
         filters: { owner: { id: ctx.state.user.id }, ...target },
       });
       if (exist)
-        return ctx.badRequest(t(ctx, "Sie haben diesen Artikel bereits in Ihrer Merkliste."));
+        return ctx.badRequest(t(ctx, "watchlistAlreadyWatched"));
       else return await super.create(ctx);
     },
     // Not used by the FE; the core update would let anyone move any entry to
@@ -134,7 +134,7 @@ module.exports = createCoreController(
         }
       );
       if (entry.length == 0)
-        return ctx.forbidden(t(ctx, "Sie dürfen diese Merkliste nicht löschen."));
+        return ctx.forbidden(t(ctx, "watchlistDeleteForbidden"));
       else return await super.delete(ctx);
     },
     async checkIfExists(ctx, filters) {

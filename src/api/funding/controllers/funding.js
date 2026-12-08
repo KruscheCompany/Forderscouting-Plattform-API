@@ -29,7 +29,7 @@ module.exports = createCoreController("api::funding.funding", ({ strapi }) => ({
     if (!isAdmin && !allLocations) {
       userLevels = await resolveUserAssignedLevels(strapi, ctx.state.user.id);
       if (!userLevels) {
-        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, auf diese Finanzierungen zuzugreifen. Keine Gemeinde zugewiesen."));
+        return ctx.forbidden(t(ctx, "fundingsNoMunicipalityAssigned"));
       }
     }
 
@@ -444,7 +444,7 @@ module.exports = createCoreController("api::funding.funding", ({ strapi }) => ({
 
       if (!fileField) {
         strapi.log.warn('No file uploaded in proxy request');
-        return ctx.badRequest(t(ctx, 'No file was uploaded. Please provide a file in the "data" or "file" field.'));
+        return ctx.badRequest(t(ctx, "fundingUploadNoFile"));
       }
 
       // Validate file exists and is readable

@@ -47,7 +47,7 @@ module.exports = createCoreController("api::request.request", ({ strapi }) => ({
     if (exists.length > 0) {
       ctx.throw(
         400,
-        t(ctx, "Request to {type} this document already exists.", {
+        t(ctx, "requestAlreadyExists", {
           type: data.type,
         })
       );
@@ -119,7 +119,7 @@ module.exports = createCoreController("api::request.request", ({ strapi }) => ({
     // must own that document, not merely either one.
     const granted = request[0]?.funding ?? request[0]?.project;
     if (!granted || granted.owner?.id !== ctx.state.user.id)
-      return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Anfrage anzunehmen."));
+      return ctx.forbidden(t(ctx, "requestApproveForbidden"));
 
     const requesterDetail = request[0].user.user_detail;
     const requesterMunicipality = municipalityOfUser({

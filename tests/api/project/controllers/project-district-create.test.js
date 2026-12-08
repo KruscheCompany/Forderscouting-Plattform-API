@@ -331,7 +331,7 @@ describe("project create - robustness", () => {
 
       const result = await projectController.create(ctx);
 
-      expect(result).toEqual({ badRequest: true, msg: "Bitte wählen Sie einen Ort aus" });
+      expect(result).toEqual({ badRequest: true, msg: "Die Anfrage enthält keine gültigen Daten." });
     }
     expect(mockSuperCreate).not.toHaveBeenCalled();
   });

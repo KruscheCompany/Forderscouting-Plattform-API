@@ -105,7 +105,7 @@ module.exports = createCoreController(
         let entity = await super.create(ctx);
         return entity;
       } else {
-        return ctx.forbidden(t(ctx, "Sie können für diesen Benutzer keinen Eintrag erstellen."));
+        return ctx.forbidden(t(ctx, "userDetailCreateForbidden"));
       }
     },
     async update(ctx) {
@@ -127,7 +127,7 @@ module.exports = createCoreController(
         let entity = await super.update(ctx);
         return entity;
       } else {
-        return ctx.forbidden(t(ctx, "You can't update this entry for this user."));
+        return ctx.forbidden(t(ctx, "userDetailUpdateForbidden"));
       }
     },
     async find(ctx) {
@@ -159,7 +159,7 @@ module.exports = createCoreController(
         await this.transferDataToUser(ctx, dataAndCount, fromId);
         return dataAndCount;
       } else {
-        return ctx.forbidden(t(ctx, "Sie können keine Daten an sich selbst übertragen. Und/oder der Benutzer, zu dem Sie übertragen, existiert nicht."));
+        return ctx.forbidden(t(ctx, "dataTransferInvalidTarget"));
       }
     },
     async countAndGetTransferableData(ctx) {
@@ -469,7 +469,7 @@ module.exports = createCoreController(
     },
     async statsAndArchive(ctx) {
       if (!ctx.state.user || ctx.state.user.role.type !== "admin") {
-        return ctx.forbidden(t(ctx, "Nur Administrator*innen können Statistiken einsehen."));
+        return ctx.forbidden(t(ctx, "statisticsAdminOnly"));
       }
 
       const projectTotalDups = await strapi
@@ -541,7 +541,7 @@ module.exports = createCoreController(
     },
     async marketingStats(ctx) {
       if (!ctx.state.user || ctx.state.user.role.type !== "admin") {
-        return ctx.forbidden(t(ctx, "Nur Administrator*innen können Statistiken einsehen."));
+        return ctx.forbidden(t(ctx, "statisticsAdminOnly"));
       }
 
       const monthKey = (date) => {
@@ -816,7 +816,7 @@ module.exports = createCoreController(
       const { id } = ctx.params;
       const { caption, docId, type } = ctx.request.body;
       if (!["funding", "project"].includes(type))
-        return ctx.badRequest(t(ctx, "Invalid type."));
+        return ctx.badRequest(t(ctx, "invalidType"));
       ctx.params.id = docId;
       const hasEditRole = await strapi
         .controller(`api::${type}.${type}`)
@@ -1151,7 +1151,7 @@ module.exports = createCoreController(
       const { type, id, newOwnerId } = ctx.request.body;
 
       if (!["funding", "project"].includes(type))
-        return ctx.badRequest(t(ctx, "Invalid type."));
+        return ctx.badRequest(t(ctx, "invalidType"));
 
       const document = await strapi.db.query(`api::${type}.${type}`).findOne({
         select: ["id"],
@@ -1240,7 +1240,7 @@ module.exports = createCoreController(
         }
       } catch (err) {
         strapi.log.error(err);
-        ctx.throw(500, t(ctx, "An internal error occurred. Please try again later."));
+        ctx.throw(500, t(ctx, "internalError"));
       }
 
       return document;

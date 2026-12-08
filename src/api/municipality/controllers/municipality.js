@@ -159,7 +159,7 @@ module.exports = createCoreController(
         return entries;
       } catch (error) {
         strapi.log.error(error);
-        ctx.throw(500, t(ctx, "An internal error occurred. Please try again later."));
+        ctx.throw(500, t(ctx, "internalError"));
       }
     },
 
@@ -186,7 +186,7 @@ module.exports = createCoreController(
       );
       if (entries.length == 0) return ctx.badRequest(t(ctx, "Keine Gemeinde gefunden"));
       else if (entries[0].user_details.length > 0)
-        return ctx.forbidden(t(ctx, "Kann nicht löschen. Es gibt Benutzer, die mit dieser Gemeinde verbunden sind."));
+        return ctx.forbidden(t(ctx, "municipalityDeleteHasUsers"));
       else return super.delete(ctx);
     },
     async count() {
