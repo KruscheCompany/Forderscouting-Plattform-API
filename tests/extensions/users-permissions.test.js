@@ -91,7 +91,10 @@ function makeFakeStrapi({
       register: async (ctx) => {
         store.registerBodies.push({ ...ctx.request.body });
         if (registerError) throw registerError;
-        store.users.push({ id: store.nextUserId++, email: ctx.request.body.email });
+        const user = { id: store.nextUserId++, email: ctx.request.body.email, username: ctx.request.body.username };
+        store.users.push(user);
+        // Strapi's register answers with a login token for the new account.
+        ctx.body = { jwt: "jwt-of-the-new-user", user: { ...user } };
       },
     }),
     plugins: {
@@ -229,6 +232,19 @@ describe("user.create", () => {
     expect(strapi.store.users[0].resetPasswordToken).toEqual(expect.any(String));
     expect(strapi.store.users[0].user_detail).toEqual(strapi.store.details[0]);
     expect(strapi.store.calls).toEqual(["update-user", "send-email"]);
+  });
+
+  it("never hands the new user's login token to the inviter", async () => {
+    const strapi = makeFakeStrapi();
+    const controller = loadPlugin(strapi);
+    const ctx = makeCtx();
+
+    await controller.create(ctx);
+
+    const created = strapi.store.users[0];
+    expect(ctx.body).toEqual({ user: { id: created.id, username: "New User", email: "new@example.de" } });
+    expect(JSON.stringify(ctx.body)).not.toContain("jwt");
+    expect(JSON.stringify(ctx.body)).not.toContain(created.resetPasswordToken);
   });
 });
 

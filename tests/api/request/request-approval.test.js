@@ -113,6 +113,9 @@ describe("request approval grants access through the relation, not raw SQL", () 
     expect(mockEntityUpdate).toHaveBeenCalled();
     expect(mockSuperDelete).toHaveBeenCalled();
     expect(mockLogError).toHaveBeenCalled();
+    const logged = JSON.stringify(mockLogError.mock.calls);
+    expect(logged).not.toContain("req@example.com");
+    expect(logged).toContain("request 5");
   });
 
   test("a rejected request grants nothing and is deleted", async () => {

@@ -212,6 +212,9 @@ module.exports = (plugin, env) => {
         data: { resetPasswordToken, user_detail, role: { id: roleId } },
       });
       await sendPwdInEmail(body, resetPasswordToken);
+      // register() answered with { jwt, user }: a login token for the new
+      // account that the inviter must never receive.
+      ctx.body = { user: { id: registeredUser.id, username: registeredUser.username, email: registeredUser.email } };
     } catch (error) {
       await rollbackInvite(registeredUser, user_detail);
       return ctx.badRequest(error.message, error.details);

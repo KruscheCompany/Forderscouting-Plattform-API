@@ -193,11 +193,12 @@ module.exports = createCoreController("api::request.request", ({ strapi }) => ({
 
   // The access is already granted when this runs; a mail failure must not
   // turn the approval into an error.
-  async _notify(mail) {
+  async _notify(mail, requestId) {
     try {
       await strapi.plugins["email"].services.email.send(mail);
     } catch (e) {
-      strapi.log.error(`Request approval email to ${mail.to} failed: ${e.message}`);
+      // Never log the recipient address or the provider's raw error text.
+      strapi.log.error(`Request approval email for request ${requestId} failed (${e.code ?? e.name})`);
     }
   },
 
@@ -219,7 +220,7 @@ module.exports = createCoreController("api::request.request", ({ strapi }) => ({
           greeting: request.user.username ? `Guten Tag ${escapeHtml(request.user.username)},` : undefined,
           bodyHtml: `<p style="margin-top: 0;">Der Eigentümer des Dokuments "${escapeHtml(request.funding.title)}" hat Ihren Antrag auf Zugriff auf das Dokument angenommen. Sie haben jetzt Zugang.</p>`,
         }),
-      });
+      }, request.id);
     }
   },
   async acceptProject(ctx, request, leader) {
@@ -249,7 +250,7 @@ module.exports = createCoreController("api::request.request", ({ strapi }) => ({
           greeting: request.user.username ? `Guten Tag ${escapeHtml(request.user.username)},` : undefined,
           bodyHtml: `<p style="margin-top: 0;">Der Eigentümer des Dokuments "${escapeHtml(request.project.title)}" hat Ihren Antrag auf Zugriff auf das Dokument angenommen. Sie haben jetzt Zugang.</p>`,
         }),
-      });
+      }, request.id);
     }
 
     if (leader && leader.length > 0) {
@@ -262,7 +263,7 @@ module.exports = createCoreController("api::request.request", ({ strapi }) => ({
           greeting: leader[0].username ? `Guten Tag ${escapeHtml(leader[0].username)},` : undefined,
           bodyHtml: `<p style="margin-top: 0;">Der Antrag auf Zugriff auf den ${escapeHtml(request.project.title)} durch den ${escapeHtml(request.user.username)} wurde vom Eigentümer des Dokuments angenommen.</p>`,
         }),
-      });
+      }, request.id);
     }
   },
 }));
