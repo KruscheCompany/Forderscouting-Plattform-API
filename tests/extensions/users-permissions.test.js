@@ -234,6 +234,18 @@ describe("user.create", () => {
     expect(strapi.store.calls).toEqual(["update-user", "send-email"]);
   });
 
+  it("puts the invite message into the email as escaped text", async () => {
+    const strapi = makeFakeStrapi();
+    const controller = loadPlugin(strapi);
+    const ctx = makeCtx({ message: '<a href="https://evil.example">Login</a>\nZweite Zeile' });
+
+    await controller.create(ctx);
+
+    const html = strapi.store.emails[0].html;
+    expect(html).not.toContain('<a href="https://evil.example">');
+    expect(html).toContain("&lt;a href=&quot;https://evil.example&quot;&gt;Login&lt;/a&gt;<br>Zweite Zeile");
+  });
+
   it("never hands the new user's login token to the inviter", async () => {
     const strapi = makeFakeStrapi();
     const controller = loadPlugin(strapi);
@@ -365,6 +377,101 @@ describe("user.update anchor", () => {
 
     expect(ctx.state.user.id).toBe(1);
     expect(strapi.store.detailLookups[0].filters).toEqual({ user: { id: 77 } });
+  });
+});
+
+describe("user.find / user.findOne personal data", () => {
+  const users = () => [
+    {
+      id: 1,
+      username: "a",
+      email: "a@example.de",
+      updatedAt: "2026-01-01",
+      role: { type: "leader" },
+      user_detail: { fullName: "A", municipality: { id: 1, title: "Alpha" } },
+    },
+    { id: 2, username: "b", email: "b@example.de", role: { type: "authenticated" }, user_detail: null },
+  ];
+
+  it("admins keep email and role", async () => {
+    const controller = loadPlugin(makeFakeStrapi({ users: users() }));
+    const ctx = makeCtx({}, "admin");
+
+    await controller.find(ctx);
+
+    expect(ctx.body.find((u) => u.id === 1)).toMatchObject({ email: "a@example.de", role: { type: "leader" } });
+  });
+
+  it.each(["authenticated", "leader", "landkreis_leader", "landkreis_user"])(
+    "a %s gets the list without email, role or updatedAt",
+    async (callerType) => {
+      const controller = loadPlugin(makeFakeStrapi({ users: users() }));
+      const ctx = makeCtx({}, callerType);
+
+      await controller.find(ctx);
+
+      expect(ctx.body).toEqual([
+        { id: 1, username: "a", user_detail: { fullName: "A", municipality: { id: 1, title: "Alpha" } } },
+        { id: 2, username: "b", user_detail: null },
+      ]);
+    }
+  );
+
+  it("a guest gets no user list", async () => {
+    const controller = loadPlugin(makeFakeStrapi({ users: users() }));
+    const ctx = makeCtx({}, "guest");
+
+    await controller.find(ctx);
+
+    expect(ctx.body).toEqual([]);
+  });
+
+  const withUser = (strapi, user) => {
+    strapi.entityService.findOne = jest.fn(async () => user);
+    return strapi;
+  };
+  const findOneCtx = (id, callerType) => ({
+    params: { id },
+    state: { user: { id: 1, role: { type: callerType } } },
+    notFound: jest.fn(() => ({ notFound: true })),
+  });
+
+  it("findOne gives a non-admin another user's public fields only", async () => {
+    const controller = loadPlugin(withUser(makeFakeStrapi(), users()[0]));
+    const ctx = findOneCtx(1, "authenticated");
+
+    await controller.findOne(ctx);
+
+    expect(ctx.body).toEqual({ id: 1, username: "a", user_detail: { fullName: "A", municipality: { id: 1, title: "Alpha" } } });
+  });
+
+  it("findOne gives an admin the full user without secrets", async () => {
+    const controller = loadPlugin(withUser(makeFakeStrapi(), { ...users()[0], password: "hash", resetPasswordToken: "t" }));
+    const ctx = findOneCtx(1, "admin");
+
+    await controller.findOne(ctx);
+
+    expect(ctx.body).toMatchObject({ email: "a@example.de", role: { type: "leader" } });
+    expect(ctx.body.password).toBeUndefined();
+    expect(ctx.body.resetPasswordToken).toBeUndefined();
+  });
+
+  it("findOne lets a guest see nobody but themselves", async () => {
+    const controller = loadPlugin(withUser(makeFakeStrapi(), users()[1]));
+    const ctx = findOneCtx(2, "guest");
+
+    await controller.findOne(ctx);
+
+    expect(ctx.notFound).toHaveBeenCalled();
+  });
+
+  it("findOne answers 404 for an unknown user", async () => {
+    const controller = loadPlugin(withUser(makeFakeStrapi(), null));
+    const ctx = findOneCtx(99, "admin");
+
+    await controller.findOne(ctx);
+
+    expect(ctx.notFound).toHaveBeenCalled();
   });
 });
 

@@ -1,6 +1,6 @@
 const { t } = require("../../utils/i18n");
 const crypto = require("crypto");
-const { buildEmailHtml } = require("../../utils/email-template");
+const { buildEmailHtml, escapeHtml } = require("../../utils/email-template");
 const { pickAssignedLevels, validateUserLevels, resolveUserScope } = require("../../utils/scope-resolver");
 const { auditLog } = require("../../utils/audit-log");
 const { ROLES, roleTypeOf, typeOfUser, canCreateRole, findRoleIdsByType } = require("../../utils/roles");
@@ -74,23 +74,47 @@ module.exports = (plugin, env) => {
     ctx.body = sanitizeOutput(user);
   };
 
+  const USER_LIST_QUERY = {
+    fields: ["username", "email", "updatedAt"],
+    populate: {
+      role: { fields: ["type"] },
+      user_detail: {
+        fields: ["fullName"],
+        populate: {
+          municipality: { fields: ["title", "verwaltungssitz"] },
+          landkreis: { fields: ["title"] },
+          assignedLocation: { fields: ["title"] },
+        },
+      },
+    },
+  };
+
+  // Outside the admin user management the FE only needs who someone is and
+  // where they belong (editor picker, transfer dialogs); email, role and
+  // activity stay with admins.
+  const publicUserFields = ({ id, username, user_detail }) => ({ id, username, user_detail: user_detail ?? null });
+  const userOutputFor = (caller) =>
+    typeOfUser(caller) === ROLES.ADMIN ? sanitizeOutput : publicUserFields;
+
+  plugin.controllers.user.findOne = async (ctx) => {
+    const callerType = typeOfUser(ctx.state.user);
+    if (callerType === ROLES.GUEST && String(ctx.params.id) !== String(ctx.state.user.id)) return ctx.notFound();
+    const user = await strapi.entityService.findOne(USER_UID, ctx.params.id, USER_LIST_QUERY);
+    if (!user) return ctx.notFound();
+    ctx.body = userOutputFor(ctx.state.user)(user);
+  };
+
   plugin.controllers.user.find = async (ctx) => {
+    // Guests only read; they never pick, invite or transfer to other users.
+    if (typeOfUser(ctx.state.user) === ROLES.GUEST) {
+      ctx.body = [];
+      return;
+    }
     const callerScope = await _getUserScope(ctx);
     const users = await strapi.entityService.findMany(
       "plugin::users-permissions.user",
       {
-        fields: ["username", "email", "updatedAt"],
-        populate: {
-          role: { fields: ["type"] },
-          user_detail: {
-            fields: ["fullName"],
-            populate: {
-              municipality: { fields: ["title", "verwaltungssitz"] },
-              landkreis: { fields: ["title"] },
-              assignedLocation: { fields: ["title"] },
-            },
-          },
-        },
+        ...USER_LIST_QUERY,
         sort: {
           user_detail: {
             fullName: "asc",
@@ -129,7 +153,7 @@ module.exports = (plugin, env) => {
       return 0;
     });
 
-    ctx.body = sortedUsers.map((user) => sanitizeOutput(user));
+    ctx.body = sortedUsers.map(userOutputFor(ctx.state.user));
   };
 
   // The German error message when another user already holds the role at the same level, else null.
@@ -331,7 +355,8 @@ module.exports = (plugin, env) => {
       replyTo: process.env.DEF_FROM,
       subject: "Willkommen bei förderscouting-plattform",
       html: buildEmailHtml({
-        bodyHtml: body.message,
+        // The FE sends plain text from a textarea.
+        bodyHtml: escapeHtml(body.message).replace(/\r?\n/g, "<br>"),
         cta: {
           label: "Passwort zurücksetzen",
           url: `${process.env.RESET_PWD_PAGE}${resetPasswordToken}`,

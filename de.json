@@ -1963,5 +1963,7 @@
     "filterTooltip": "Nach Förderebene filtern",
     "clear": "Auswahl zurücksetzen"
   },
-  "requestSingleDocument": "Eine Anfrage muss sich auf genau ein Dokument beziehen."
+  "requestSingleDocument": "Eine Anfrage muss sich auf genau ein Dokument beziehen.",
+  "watchlistSingleDocument": "Ein Merklisteneintrag muss sich auf genau ein Dokument beziehen.",
+  "watchlistReadOnly": "Merklisteneinträge können nicht geändert werden."
 }
