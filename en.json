@@ -1970,5 +1970,6 @@
   "requestSingleDocument": "A request must refer to exactly one document.",
   "watchlistSingleDocument": "A watchlist entry must refer to exactly one document.",
   "watchlistReadOnly": "Watchlist entries cannot be changed.",
-  "Sie sind nicht berechtigt, diese Förder-Kurzinfo zu merken": "You are not authorized to add this funding brief to your watchlist"
+  "Sie sind nicht berechtigt, diese Förder-Kurzinfo zu merken": "You are not authorized to add this funding brief to your watchlist",
+  "unexpectedError": "An unexpected error occurred. Please try again."
 }

@@ -1970,5 +1970,6 @@
   "requestSingleDocument": "Eine Anfrage muss sich auf genau ein Dokument beziehen.",
   "watchlistSingleDocument": "Ein Merklisteneintrag muss sich auf genau ein Dokument beziehen.",
   "watchlistReadOnly": "Merklisteneinträge können nicht geändert werden.",
-  "Sie sind nicht berechtigt, diese Förder-Kurzinfo zu merken": "Sie sind nicht berechtigt, diese Förder-Kurzinfo zu merken"
+  "Sie sind nicht berechtigt, diese Förder-Kurzinfo zu merken": "Sie sind nicht berechtigt, diese Förder-Kurzinfo zu merken",
+  "unexpectedError": "Ein unerwarteter Fehler ist aufgetreten. Bitte versuchen Sie es erneut."
 }
