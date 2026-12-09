@@ -5,6 +5,8 @@ const { resolveScope, resolveUserScope } = require("../../../utils/scope-resolve
 const { loadOwnAnchor } = require("../../../utils/project-create-target");
 const { parseRelationId } = require("../../../utils/relation-id");
 const {
+  ROLES,
+  typeOfUser,
   isAdmin,
   isGuest,
   isMunicipalRole,
@@ -96,8 +98,12 @@ module.exports = createCoreController(
 
       if (isMunicipalRole(user)) {
         if (write && !isMunicipalLeader(user)) return forbidden(notLeader);
-        const { municipalityId } = await loadOwnAnchor(strapi, user.id);
+        const { municipalityId, landkreisId } = await loadOwnAnchor(strapi, user.id);
         if (municipalityId) return { municipality: municipalityId };
+        // TRANSITIONAL: an old landkreis-only `authenticated` user keeps reading
+        // the district list until an admin has moved them to landkreis_user/
+        // landkreis_leader. Remove once that is done everywhere.
+        if (!write && typeOfUser(user) === ROLES.USER && landkreisId) return { landkreis: landkreisId };
         return forbidden(noMunicipality);
       }
 

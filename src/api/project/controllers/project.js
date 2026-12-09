@@ -11,6 +11,7 @@ const {
   NO_PROJECTS,
 } = require("../../../utils/scope-resolver");
 const {
+  ROLES,
   isAdmin: isAdminUser,
   isGuest: isGuestUser,
   isAnyLeader,
@@ -796,10 +797,21 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     // District roles: the copy becomes a district-level project of their own
     // landkreis, read from the stored profile (the payload's user detail is
     // not always populated with it).
-    const districtCopy = isDistrictRole(payload.user);
-    const districtLandkreisId = districtCopy
-      ? (await loadOwnAnchor(strapi, payload.user.id)).landkreisId
-      : null;
+    //
+    // TRANSITIONAL: an old landkreis-only `authenticated` user (no stored
+    // municipality, a landkreis) is treated like a district user, matching the
+    // read scope projectScopeClause gives them. Remove together with that.
+    let districtLandkreisId = null;
+    let districtCopy = isDistrictRole(payload.user);
+    if (districtCopy) {
+      districtLandkreisId = (await loadOwnAnchor(strapi, payload.user.id)).landkreisId;
+    } else if (payload.user.role?.type === ROLES.USER && !ownMunicipality) {
+      const anchor = await loadOwnAnchor(strapi, payload.user.id);
+      if (!anchor.municipalityId && anchor.landkreisId) {
+        districtCopy = true;
+        districtLandkreisId = anchor.landkreisId;
+      }
+    }
     if (isAdmin) {
       // Admins have no anchor: the copy stays where the original is.
       project.municipality = project.municipality?.id ?? null;

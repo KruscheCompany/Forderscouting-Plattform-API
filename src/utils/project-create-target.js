@@ -156,6 +156,8 @@ async function resolveCreateTarget(strapi, user, data = {}) {
     };
   }
 
+  // Municipal roles, including old landkreis-only `authenticated` users, who
+  // have no municipality to create in until they are moved to landkreis_user.
   const municipalityId = isMunicipalRole(user) ? detail?.municipality?.id : null;
   if (!municipalityId) return forbidden(MESSAGES.NO_MUNICIPALITY);
   const scope = await resolveScope(strapi, { municipalityId });
