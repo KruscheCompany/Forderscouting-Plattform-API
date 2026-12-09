@@ -1,6 +1,7 @@
 "use strict";
 
 const { t } = require("../../../utils/i18n");
+const { projectScopeClause } = require("../../../utils/scope-resolver");
 /**
  *  municipality controller
  */
@@ -88,6 +89,10 @@ module.exports = createCoreController(
           profile: true,
         },
       };
+      // Every municipality is listed, but only the projects the user may see
+      // are populated (same scope as GET /api/projects; null for admins).
+      const scopeClause = await projectScopeClause(strapi, ctx.state.user);
+      if (scopeClause) filterObj.populate.projects.filters.$and.push(scopeClause);
       const entries = await strapi.entityService.findMany(
         "api::municipality.municipality",
         filterObj
@@ -154,7 +159,7 @@ module.exports = createCoreController(
         return entries;
       } catch (error) {
         strapi.log.error(error);
-        ctx.throw(500, t(ctx, "An internal error occurred. Please try again later."));
+        ctx.throw(500, t(ctx, "internalError"));
       }
     },
 
@@ -181,7 +186,7 @@ module.exports = createCoreController(
       );
       if (entries.length == 0) return ctx.badRequest(t(ctx, "Keine Gemeinde gefunden"));
       else if (entries[0].user_details.length > 0)
-        return ctx.forbidden(t(ctx, "Kann nicht löschen. Es gibt Benutzer, die mit dieser Gemeinde verbunden sind."));
+        return ctx.forbidden(t(ctx, "municipalityDeleteHasUsers"));
       else return super.delete(ctx);
     },
     async count() {

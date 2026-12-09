@@ -38,10 +38,10 @@ module.exports = createCoreController(
             { data: body }
           );
         } else {
-          return ctx.badRequest(t(ctx, "Sie haben keine Erlaubnis."));
+          return ctx.badRequest(t(ctx, "noPermission"));
         }
       } else {
-        return ctx.badRequest(t(ctx, "Sie haben keine Erlaubnis."));
+        return ctx.badRequest(t(ctx, "noPermission"));
       }
     },
     async generateKey(ctx) {
@@ -86,7 +86,7 @@ module.exports = createCoreController(
           crypto.timingSafeEqual(provided, expected);
       }
       if (!authorized)
-        return ctx.badRequest(t(ctx, "you are not allowed here."));
+        return ctx.badRequest(t(ctx, "notAllowedHere"));
       const axios = require("axios");
       const body = ctx.request.body;
       const sentryUrl = `${body["url"]}`;

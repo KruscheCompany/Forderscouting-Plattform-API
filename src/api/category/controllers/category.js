@@ -69,7 +69,7 @@ module.exports = createCoreController(
         return entries;
       } catch (error) {
         strapi.log.error(error);
-        ctx.throw(500, t(ctx, "An internal error occurred. Please try again later."));
+        ctx.throw(500, t(ctx, "internalError"));
       }
     },
   })

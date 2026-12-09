@@ -77,9 +77,13 @@ describe("project create - the Ort is linked by the controller", () => {
     await projectController.create(ctx);
 
     expect(ctx.request.body.data).not.toHaveProperty("location");
-    expect(mockEntityUpdate).toHaveBeenCalledWith("api::project.project", 718, {
-      data: { location: IN_SCOPE_LOCATION },
-    });
+    expect(mockEntityUpdate).toHaveBeenCalledWith(
+      "api::project.project",
+      718,
+      expect.objectContaining({
+        data: { owner: 377, municipality: MUNICIPALITY_ID, landkreis: null, editors: [], location: IN_SCOPE_LOCATION },
+      })
+    );
   });
 
   test("an Ort outside the user's scope is forbidden and nothing is created", async () => {
@@ -98,9 +102,11 @@ describe("project create - the Ort is linked by the controller", () => {
     await projectController.create(ctx);
 
     expect(mockFindMany).not.toHaveBeenCalled();
-    expect(mockEntityUpdate).toHaveBeenCalledWith("api::project.project", 718, {
-      data: { location: OUT_OF_SCOPE_LOCATION },
-    });
+    expect(mockEntityUpdate).toHaveBeenCalledWith(
+      "api::project.project",
+      718,
+      expect.objectContaining({ data: expect.objectContaining({ owner: 377, location: OUT_OF_SCOPE_LOCATION }) })
+    );
   });
 });
 

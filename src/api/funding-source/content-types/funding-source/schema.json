@@ -1,0 +1,45 @@
+{
+  "kind": "collectionType",
+  "collectionName": "funding_sources",
+  "info": {
+    "singularName": "funding-source",
+    "pluralName": "funding-sources",
+    "displayName": "fundingSource"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "key": {
+      "type": "string",
+      "required": true,
+      "unique": true
+    },
+    "title": {
+      "type": "string",
+      "required": true
+    },
+    "logo": {
+      "type": "media",
+      "multiple": false,
+      "required": false,
+      "allowedTypes": [
+        "images"
+      ]
+    },
+    "fundings": {
+      "type": "relation",
+      "relation": "manyToMany",
+      "target": "api::funding.funding",
+      "mappedBy": "fundingSources",
+      "private": true
+    },
+    "federalState": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::federal-state.federal-state",
+      "private": true
+    }
+  }
+}

@@ -22,7 +22,7 @@ module.exports = createCoreController(
       if (exists.length > 0) {
         ctx.throw(
           400,
-          t(ctx, "A request to join the platform with email {email} already exists.", {
+          t(ctx, "guestRequestExists", {
             email: ctx.request.body.data.email,
           })
         );

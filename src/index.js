@@ -3,6 +3,7 @@
 const { initSocket } = require('./utils/socket');
 const { backfillVorpruefungLiveKeys } = require('./utils/vorpruefung-live-key-backfill');
 const { backfillProjectVisibility } = require('./utils/project-visibility-backfill');
+const { seedFundingSources } = require('./utils/funding-sources');
 
 module.exports = {
   /**
@@ -35,5 +36,10 @@ module.exports = {
     initSocket(strapi);
     await backfillVorpruefungLiveKeys(strapi);
     await backfillProjectVisibility(strapi);
+    try {
+      await seedFundingSources(strapi);
+    } catch (error) {
+      strapi.log.error(`Seeding funding sources failed: ${error.message}`);
+    }
   },
 };

@@ -5,11 +5,14 @@ const {
   resolveUserScope,
   municipalityOfUser,
   pickAssignedLevels,
+  projectScopeClause,
 } = require("../../../utils/scope-resolver");
+const { ROLES, isAdmin, isMunicipalLeader } = require("../../../utils/roles");
 /**
  *  user-detail controller
  */
 
+const { isSubmitted, isApproved, funnelKey } = require("../../../utils/project-status");
 const { createCoreController } = require("@strapi/strapi").factories;
 
 const titlesOf = (strapi, uid, ids) =>
@@ -102,7 +105,7 @@ module.exports = createCoreController(
         let entity = await super.create(ctx);
         return entity;
       } else {
-        return ctx.forbidden(t(ctx, "Sie können für diesen Benutzer keinen Eintrag erstellen."));
+        return ctx.forbidden(t(ctx, "userDetailCreateForbidden"));
       }
     },
     async update(ctx) {
@@ -124,7 +127,7 @@ module.exports = createCoreController(
         let entity = await super.update(ctx);
         return entity;
       } else {
-        return ctx.forbidden(t(ctx, "You can't update this entry for this user."));
+        return ctx.forbidden(t(ctx, "userDetailUpdateForbidden"));
       }
     },
     async find(ctx) {
@@ -156,7 +159,7 @@ module.exports = createCoreController(
         await this.transferDataToUser(ctx, dataAndCount, fromId);
         return dataAndCount;
       } else {
-        return ctx.forbidden(t(ctx, "Sie können keine Daten an sich selbst übertragen. Und/oder der Benutzer, zu dem Sie übertragen, existiert nicht."));
+        return ctx.forbidden(t(ctx, "dataTransferInvalidTarget"));
       }
     },
     async countAndGetTransferableData(ctx) {
@@ -350,6 +353,27 @@ module.exports = createCoreController(
       if (ctx.state.user.role.type == "admin")
         return await this.adminOverview(ctx);
       // let projects = await strapi.controller("api::project.project").find(ctx);
+      const projectFilters = {
+        $or: [
+          { owner: { id: ctx.state.user.id } },
+          { editors: { id: ctx.state.user.id } },
+          { readers: { id: ctx.state.user.id } },
+          { visibility: "listed only" },
+          { visibility: "all users" },
+        ],
+        $and: [
+          {
+            $or: [
+              { published: true },
+              { $and: [{ published: false }, { owner: { id: ctx.state.user.id } }] },
+            ],
+          },
+          { archived: false },
+        ],
+      };
+      // Same project scope as GET /api/projects (null only for admins).
+      const scopeClause = await projectScopeClause(strapi, ctx.state.user);
+      if (scopeClause) projectFilters.$and.push(scopeClause);
       let projects = await strapi.entityService.findMany(
         "api::project.project",
         {
@@ -361,47 +385,7 @@ module.exports = createCoreController(
             "plannedEnd",
             "updatedAt"
           ],
-          filters: {
-            $or: [
-              {
-                owner: { id: ctx.state.user.id },
-              },
-              {
-                editors: { id: ctx.state.user.id },
-              },
-              {
-                readers: { id: ctx.state.user.id },
-              },
-              {
-                visibility: "listed only",
-              },
-              {
-                visibility: "all users",
-              },
-            ],
-            $and: [
-              {
-                $or: [
-                  {
-                    published: true,
-                  },
-                  {
-                    $and: [
-                      {
-                        published: false,
-                      },
-                      {
-                        owner: { id: ctx.state.user.id },
-                      },
-                    ],
-                  },
-                ],
-              },
-              {
-                archived: false,
-              },
-            ],
-          },
+          filters: projectFilters,
           populate: {
             owner: {
               fields: ["username"],
@@ -485,7 +469,7 @@ module.exports = createCoreController(
     },
     async statsAndArchive(ctx) {
       if (!ctx.state.user || ctx.state.user.role.type !== "admin") {
-        return ctx.forbidden(t(ctx, "Nur Administrator*innen können Statistiken einsehen."));
+        return ctx.forbidden(t(ctx, "statisticsAdminOnly"));
       }
 
       const projectTotalDups = await strapi
@@ -557,7 +541,7 @@ module.exports = createCoreController(
     },
     async marketingStats(ctx) {
       if (!ctx.state.user || ctx.state.user.role.type !== "admin") {
-        return ctx.forbidden(t(ctx, "Nur Administrator*innen können Statistiken einsehen."));
+        return ctx.forbidden(t(ctx, "statisticsAdminOnly"));
       }
 
       const monthKey = (date) => {
@@ -599,7 +583,7 @@ module.exports = createCoreController(
         strapi.entityService.findMany("api::funding.funding", { fields: ["createdAt"] }),
         strapi.db.query("plugin::users-permissions.user").findMany({ select: ["createdAt"] }),
         strapi.entityService.findMany("api::project.project", {
-          fields: ["title", "status", "createdAt"],
+          fields: ["title", "status", "projectStatus", "createdAt"],
           filters: { archived: false },
           populate: {
             municipality: { fields: ["id", "title"] },
@@ -632,23 +616,30 @@ module.exports = createCoreController(
         return sums;
       };
 
-      const submittedStatuses = ["sentToFunding", "grantNotice", "rejectionNotice"];
       let totalInvestment = 0;
       let requestedFunding = 0;
       let securedFunding = 0;
       const municipalityCounts = new Map();
       const categoryCounts = new Map();
       const tagCounts = new Map();
-      const funnelCounts = { inProgress: 0, sentToFunding: 0, grantNotice: 0, rejectionNotice: 0 };
+      const funnelCounts = {
+        inProgress: 0,
+        sentToFunding: 0,
+        grantNotice: 0,
+        rejectionNotice: 0,
+        inImplementation: 0,
+        completed: 0,
+        stoppedOrPostponed: 0,
+      };
       const stories = [];
 
       activeProjects.forEach((project) => {
         const { gesamtinvestition, foerdermittel } = parseCostAndFinance(project);
         totalInvestment += gesamtinvestition;
-        if (submittedStatuses.includes(project.status)) requestedFunding += foerdermittel;
-        if (project.status === "grantNotice") securedFunding += foerdermittel;
+        if (isSubmitted(project)) requestedFunding += foerdermittel;
+        if (isApproved(project)) securedFunding += foerdermittel;
 
-        const statusKey = project.status || "inProgress";
+        const statusKey = funnelKey(project);
         funnelCounts[statusKey] = (funnelCounts[statusKey] || 0) + 1;
 
         if (project.municipality) {
@@ -670,7 +661,7 @@ module.exports = createCoreController(
           tagCounts.set(tag.id, entry);
         });
 
-        if (project.status === "grantNotice" && foerdermittel > 0) {
+        if (isApproved(project) && foerdermittel > 0) {
           stories.push({
             title: project.title,
             municipality: project.municipality ? project.municipality.title : null,
@@ -718,7 +709,9 @@ module.exports = createCoreController(
       if (userSettings.dataRequests && type != "guest") {
         var requests = await this._getRequests(ctx);
       }
-      if (["admin", "leader"].includes(type)) {
+      // Guest join requests are a municipal-leader inbox; there are no
+      // district guests, so district leaders don't get one.
+      if (isAdmin(ctx.state.user) || isMunicipalLeader(ctx.state.user)) {
         if (userSettings.userJoinRequest) {
           var guest = await this._getGuestsRequests(ctx, type, userDetails);
         }
@@ -823,7 +816,7 @@ module.exports = createCoreController(
       const { id } = ctx.params;
       const { caption, docId, type } = ctx.request.body;
       if (!["funding", "project"].includes(type))
-        return ctx.badRequest(t(ctx, "Invalid type."));
+        return ctx.badRequest(t(ctx, "invalidType"));
       ctx.params.id = docId;
       const hasEditRole = await strapi
         .controller(`api::${type}.${type}`)
@@ -996,7 +989,7 @@ module.exports = createCoreController(
         filters: {},
       };
 
-      if (type === "leader") {
+      if (type === ROLES.LEADER) {
         const scope = await resolveUserScope(strapi, userId);
         const locationIds = scope?.locationIds ?? [];
         const inScope = { assignedLocation: { id: { $in: locationIds } } };
@@ -1064,7 +1057,9 @@ module.exports = createCoreController(
         read_notifications: { populate: ["user"] },
       };
 
-      if (ctx.state.user.role.type === "leader") {
+      // Guest pre-approval is municipal-leader only; district leaders see
+      // requests as document owners (else branch), like a regular user.
+      if (isMunicipalLeader(ctx.state.user)) {
         fields.push("guest", "leaderApproved");
 
         const leaderScope = await resolveUserScope(strapi, userId);
@@ -1156,7 +1151,7 @@ module.exports = createCoreController(
       const { type, id, newOwnerId } = ctx.request.body;
 
       if (!["funding", "project"].includes(type))
-        return ctx.badRequest(t(ctx, "Invalid type."));
+        return ctx.badRequest(t(ctx, "invalidType"));
 
       const document = await strapi.db.query(`api::${type}.${type}`).findOne({
         select: ["id"],
@@ -1245,7 +1240,7 @@ module.exports = createCoreController(
         }
       } catch (err) {
         strapi.log.error(err);
-        ctx.throw(500, t(ctx, "An internal error occurred. Please try again later."));
+        ctx.throw(500, t(ctx, "internalError"));
       }
 
       return document;

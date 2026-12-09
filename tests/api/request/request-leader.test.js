@@ -38,7 +38,7 @@ function requestRow(userDetail, roleType = "guest") {
       type: "view",
       user: { id: 9, username: "guest", email: "g@example.com", user_detail: userDetail, role: { type: roleType } },
       funding: null,
-      project: { id: 3, title: "P" },
+      project: { id: 3, title: "P", owner: { id: 1 } },
     },
   ];
 }
@@ -89,6 +89,29 @@ describe("request controller - leader lookup on accepting a request", () => {
     expect(mockFindMany.mock.calls[1][1].filters.user_detail).toEqual({ municipality: { id: 100 } });
   });
 
+  test("a requester with a municipality notifies the municipal leader even if a landkreis is stored too", async () => {
+    mockFindMany
+      .mockResolvedValueOnce(requestRow({ municipality: { id: 50 }, landkreis: { id: 10 }, assignedLocation: null }, "authenticated"))
+      .mockResolvedValueOnce([]);
+    jest.spyOn(requestController, "acceptProject").mockResolvedValue();
+
+    await requestController.update(makeCtx());
+
+    expect(mockFindMany.mock.calls[1][1].filters).toEqual({
+      role: { type: "leader" },
+      user_detail: { municipality: { id: 50 } },
+    });
+  });
+
+  test("a guest without a location is not routed to a district leader by a stray landkreis", async () => {
+    mockFindMany.mockResolvedValueOnce(requestRow({ municipality: null, landkreis: { id: 10 }, assignedLocation: null }, "guest"));
+    jest.spyOn(requestController, "acceptProject").mockResolvedValue();
+
+    await requestController.update(makeCtx());
+
+    expect(mockFindMany).toHaveBeenCalledTimes(1);
+  });
+
   test("a non-guest requester is looked up by their own municipality", async () => {
     mockFindMany
       .mockResolvedValueOnce(requestRow({ municipality: { id: 50 }, assignedLocation: null }, "authenticated"))
@@ -100,8 +123,8 @@ describe("request controller - leader lookup on accepting a request", () => {
     expect(mockFindMany.mock.calls[1][1].filters.user_detail).toEqual({ municipality: { id: 50 } });
   });
 
-  test("a requester without a municipality has no leader lookup", async () => {
-    mockFindMany.mockResolvedValueOnce(requestRow({ municipality: null, landkreis: { id: 10 }, assignedLocation: null }, "authenticated"));
+  test("a requester with neither municipality nor landkreis has no leader lookup", async () => {
+    mockFindMany.mockResolvedValueOnce(requestRow({ municipality: null, landkreis: null, assignedLocation: null }, "authenticated"));
     jest.spyOn(requestController, "acceptProject").mockResolvedValue();
 
     await requestController.update(makeCtx());
