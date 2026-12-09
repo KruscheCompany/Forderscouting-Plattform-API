@@ -161,3 +161,33 @@ Follow this order on every environment (local, dev, stage, prod):
 6. **Re-run the dry run.** The report must be empty. Only then deploy the
    branch `feat/hierarchy-path-schema-cleanup`; its first boot drops the link
    tables.
+
+## hierarchy/ — district-role migration (PAV-218)
+
+- **`migrate-district-users.js`** — moves district staff onto the Landkreis
+  roles. Users with only a Landkreis, and users of a placeholder municipality
+  named after their district (`PLACEHOLDER_TITLES` in the script), become
+  `landkreis_user` (a former leader `landkreis_leader`, one per Landkreis) with
+  their Landkreis and no municipality. Projects of a placeholder become district
+  projects of its Landkreis; projects without any area get their owner's
+  Landkreis. Placeholder municipalities and fundings stay as they are: the
+  placeholder remains linked to its Landkreis, so fundings that list it stay
+  visible to the district. The dry run works before PAV-218 is deployed, so it
+  can be reviewed with the admins first; `--apply` needs the PAV-218 schema and
+  roles (BE >= 6.35.0). The decision logic lives in `district-plan.js`.
+
+  ```bash
+  node scripts/hierarchy/migrate-district-users.js --env=prod            # dry run
+  node scripts/hierarchy/migrate-district-users.js --env=prod --apply
+  ```
+
+  Prod order: deploy PAV-218 with the TRANSITIONAL fallback still in the code,
+  back up the link tables below, `--apply`, re-run the dry run (users and
+  projects must be empty), then remove the TRANSITIONAL code in a later release.
+  Migrated users should log out and back in so the FE shows their new role.
+
+  ```bash
+  mysqldump <db> up_users_role_links user_details_municipality_links \
+    user_details_landkreis_links projects_municipality_links \
+    projects_landkreis_links > district-backup-<env>-<date>.sql
+  ```
