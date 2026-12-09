@@ -27,6 +27,7 @@ jest.mock("@strapi/strapi", () => ({
           plugins: {
             email: { services: { email: { send: mockEmailSend } } },
           },
+          log: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
         },
       }),
   },
@@ -84,7 +85,7 @@ describe("vorpruefung-ticket controller - resend()", () => {
         reviewerContact: "finanzen@musterdorf.de",
         reviewerFirstName: "Anna",
         reviewerLastName: "Muster",
-        project: { id: 42, title: "Spielplatz", fundingGuideline: [{ title: "Städtebauförderung 2026" }] },
+        project: { id: 42, title: "Spielplatz" },
       })
       .mockResolvedValueOnce({
         id: 42,
@@ -92,6 +93,11 @@ describe("vorpruefung-ticket controller - resend()", () => {
         owner: { id: 1 },
         editors: [],
         readers: [],
+      })
+      .mockResolvedValueOnce({
+        id: 42,
+        title: "Spielplatz",
+        fundingGuideline: [{ title: "Städtebauförderung 2026" }],
       });
 
     const ctx = makeCtx({ params: { id: 1 }, user: { id: 1, role: { type: "authenticated" } } });
@@ -480,6 +486,10 @@ describe("vorpruefung-ticket controller - findByToken()", () => {
 });
 
 describe("vorpruefung-ticket controller - respondByToken()", () => {
+  beforeEach(() => {
+    mockFindMany.mockResolvedValue([{ id: 7, status: "sent", type: "finanzen", project: { id: 42 } }]);
+  });
+
   test("missing decisionType is a bad request", async () => {
     const ctx = makeCtx({ params: { token: "abc" }, body: { responseText: "ok" } });
     const result = await controller.respondByToken(ctx);

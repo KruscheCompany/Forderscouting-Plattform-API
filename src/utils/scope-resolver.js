@@ -191,10 +191,10 @@ async function resolveUserAssignedLevels(strapi, userId) {
 /**
  * Whether a funding is visible to a user with the given assigned levels.
  * A funding is compared at its own most specific level only - municipalities,
- * else landkreise, else federal states - so a landkreis-wide funding is
- * visible to users assigned to that landkreis, not to every user whose
- * municipality happens to lie in it. A funding with no level set is visible
- * to nobody (admins bypass this check).
+ * else landkreise, else federal states - against the levels the user's anchor
+ * reaches, so a landkreis-wide funding is visible to every user of a
+ * municipality in that landkreis. A funding with no level set is visible to
+ * nobody (admins bypass this check).
  *
  * @param {object} funding - populated with federalStates/landkreise/municipalities (ids only needed)
  * @param {{federalStateIds:number[], landkreisIds:number[], municipalityIds:number[]}} levels
