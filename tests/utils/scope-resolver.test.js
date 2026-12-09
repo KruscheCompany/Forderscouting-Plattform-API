@@ -526,9 +526,17 @@ describe("projectScopeClause", () => {
     });
   });
 
-  test("an authenticated user with only a landkreis anchor matches nothing", async () => {
+  test("legacy transition: an authenticated user with only a landkreis keeps district scope until migrated", async () => {
     const strapi = strapiFor({ 7: { landkreis: { id: 10 }, roleType: "authenticated" } });
-    expect(await projectScopeClause(strapi, userOf(7, "authenticated"))).toEqual({ id: { $lt: 0 } });
+    const clause = await projectScopeClause(strapi, userOf(7, "authenticated"));
+    expect(clause).toEqual({
+      $or: [
+        { municipality: { id: { $in: expect.arrayContaining([100, 300]) } } },
+        { landkreis: { id: 10 } },
+        ...OWN(7),
+      ],
+    });
+    expect(clause.$or[0].municipality.id.$in).toHaveLength(2);
   });
 
   test("an authenticated user with both anchors is scoped by the municipality only", async () => {
@@ -538,7 +546,7 @@ describe("projectScopeClause", () => {
     });
   });
 
-  test("a leader with only a landkreis anchor matches nothing", async () => {
+  test("a leader with only a landkreis anchor matches nothing (no legacy transition for leaders)", async () => {
     const strapi = strapiFor({ 7: { landkreis: { id: 10 }, roleType: "leader" } });
     expect(await projectScopeClause(strapi, userOf(7, "leader"))).toEqual({ id: { $lt: 0 } });
   });
