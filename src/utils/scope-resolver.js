@@ -22,6 +22,7 @@ const {
   isGuest: isGuestUser,
   isMunicipalRole,
   isDistrictRole,
+  typeOfUser,
 } = require("./roles");
 
 const uniq = (ids) => [...new Set(ids)];
@@ -300,7 +301,14 @@ async function projectScopeClause(strapi, user) {
 
   // Strict anchors: municipal roles by municipality only, district roles by
   // landkreis only. Stray other anchors on the profile are not consulted.
-  const districtScoped = isDistrictRole(user);
+  //
+  // TRANSITIONAL: old landkreis-only `authenticated` users (no municipality)
+  // keep district-level scope until an admin has moved them to
+  // landkreis_user/landkreis_leader. Remove once that is done everywhere.
+  // Leaders never had a landkreis-only form and get no such fallback.
+  const legacyDistrictUser =
+    typeOfUser(user) === ROLES.USER && !detail.municipality && Boolean(detail.landkreis);
+  const districtScoped = isDistrictRole(user) || legacyDistrictUser;
 
   let anchored;
   if (districtScoped) anchored = detail.landkreis ? { ...detail, municipality: null } : null;
