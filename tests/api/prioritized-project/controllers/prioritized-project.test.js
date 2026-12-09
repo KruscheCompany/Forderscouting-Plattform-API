@@ -602,18 +602,15 @@ describe("prioritized-project controller - district delete() and reorder()", () 
   });
 });
 
-describe("prioritized-project controller - transitional and other roles", () => {
-  test("an old landkreis-only authenticated user reads the district list but cannot write", async () => {
+describe("prioritized-project controller - other roles", () => {
+  test("an authenticated user with only a landkreis cannot read the district list", async () => {
     const find = makeCtx({ role: "authenticated" });
-    mockFindMany.mockResolvedValueOnce(districtDetail(3)).mockResolvedValueOnce([]);
+    mockFindMany.mockResolvedValueOnce(districtDetail(3));
 
     await controller.find(find);
 
-    expect(mockFindMany.mock.calls[1][1].filters).toEqual({ landkreis: { id: { $in: [3] } } });
-
-    const create = makeCtx({ role: "authenticated", body: { data: { project: 5 } } });
-    await controller.create(create);
-    expect(create.forbidden).toHaveBeenCalledTimes(1);
+    expect(find.forbidden).toHaveBeenCalledTimes(1);
+    expect(mockFindMany).toHaveBeenCalledTimes(1);
   });
 
   test("a guest reads the list of the municipality of their location", async () => {

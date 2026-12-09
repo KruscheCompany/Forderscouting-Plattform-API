@@ -62,18 +62,11 @@ describe("duplicateProject - municipality of the copy", () => {
     expect(mockResolveUserScope).not.toHaveBeenCalled();
   });
 
-  test("a legacy landkreis-only authenticated user's copy becomes a district-level project of their landkreis", async () => {
+  test("an authenticated user with only a landkreis gets a copy without municipality or landkreis", async () => {
     await projectController.duplicateProject(ctx, makePayload({ detail: { municipality: null, landkreis: { id: 10 } } }));
 
-    expect(createdData().municipality).toBeNull();
-    expect(createdData().landkreis).toBe(10);
-  });
-
-  test("the legacy check reads the stored profile, not the payload's user detail", async () => {
-    await projectController.duplicateProject(ctx, makePayload({ detail: { municipality: null } }));
-
-    expect(createdData().landkreis).toBe(10);
-    expect(createdData().municipality).toBeNull();
+    expect(createdData()).not.toHaveProperty("municipality");
+    expect(createdData()).not.toHaveProperty("landkreis");
   });
 
   test("an authenticated user with neither municipality nor landkreis gets a copy without either", async () => {
@@ -85,7 +78,7 @@ describe("duplicateProject - municipality of the copy", () => {
     expect(createdData()).not.toHaveProperty("landkreis");
   });
 
-  test("a leader without municipality does not get the legacy district treatment", async () => {
+  test("a leader without municipality gets a copy without municipality or landkreis", async () => {
     await projectController.duplicateProject(ctx, makePayload({ roleType: "leader", detail: { municipality: null } }));
 
     expect(createdData()).not.toHaveProperty("municipality");

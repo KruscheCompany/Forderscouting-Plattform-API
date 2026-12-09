@@ -22,7 +22,6 @@ const {
   isGuest: isGuestUser,
   isMunicipalRole,
   isDistrictRole,
-  typeOfUser,
 } = require("./roles");
 
 const uniq = (ids) => [...new Set(ids)];
@@ -192,10 +191,10 @@ async function resolveUserAssignedLevels(strapi, userId) {
 /**
  * Whether a funding is visible to a user with the given assigned levels.
  * A funding is compared at its own most specific level only - municipalities,
- * else landkreise, else federal states - so a landkreis-wide funding is
- * visible to users assigned to that landkreis, not to every user whose
- * municipality happens to lie in it. A funding with no level set is visible
- * to nobody (admins bypass this check).
+ * else landkreise, else federal states - against the levels the user's anchor
+ * reaches, so a landkreis-wide funding is visible to every user of a
+ * municipality in that landkreis. A funding with no level set is visible to
+ * nobody (admins bypass this check).
  *
  * @param {object} funding - populated with federalStates/landkreise/municipalities (ids only needed)
  * @param {{federalStateIds:number[], landkreisIds:number[], municipalityIds:number[]}} levels
@@ -301,14 +300,7 @@ async function projectScopeClause(strapi, user) {
 
   // Strict anchors: municipal roles by municipality only, district roles by
   // landkreis only. Stray other anchors on the profile are not consulted.
-  //
-  // TRANSITIONAL: old landkreis-only `authenticated` users (no municipality)
-  // keep district-level scope until an admin has moved them to
-  // landkreis_user/landkreis_leader. Remove once that is done everywhere.
-  // Leaders never had a landkreis-only form and get no such fallback.
-  const legacyDistrictUser =
-    typeOfUser(user) === ROLES.USER && !detail.municipality && Boolean(detail.landkreis);
-  const districtScoped = isDistrictRole(user) || legacyDistrictUser;
+  const districtScoped = isDistrictRole(user);
 
   let anchored;
   if (districtScoped) anchored = detail.landkreis ? { ...detail, municipality: null } : null;
