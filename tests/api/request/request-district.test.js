@@ -290,18 +290,16 @@ describe("request controller - update() as a district leader", () => {
     spy.mockRestore();
   });
 
-  test("a legacy landkreis-only authenticated requester also notifies the district leader", async () => {
+  test("an authenticated requester with only a landkreis notifies no district leader", async () => {
     const row = ownedRequest();
     row[0].user.role.type = "authenticated";
-    mockFindMany.mockResolvedValueOnce(row).mockResolvedValueOnce([]);
+    mockFindMany.mockResolvedValueOnce(row);
     const spy = jest.spyOn(requestController, "acceptProject").mockResolvedValue();
 
     await requestController.update(makeCtx({ role: "authenticated", data: { approved: true }, id: 5 }));
 
-    expect(mockFindMany.mock.calls[1][1].filters).toEqual({
-      role: { type: "landkreis_leader" },
-      user_detail: { landkreis: { id: 10 } },
-    });
+    expect(spy).toHaveBeenCalled();
+    expect(mockFindMany).toHaveBeenCalledTimes(1);
     spy.mockRestore();
   });
 

@@ -24,6 +24,7 @@ jest.mock("@strapi/strapi", () => ({
           plugins: {
             email: { services: { email: { send: mockEmailSend } } },
           },
+          log: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
         },
       }),
   },

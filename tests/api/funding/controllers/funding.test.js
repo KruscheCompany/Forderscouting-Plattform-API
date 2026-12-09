@@ -18,6 +18,7 @@ function makeCtx({ userId = 1, role = "authenticated" } = {}) {
     request: { headers: {} },
     query: {},
     unauthorized: jest.fn((msg) => ({ unauthorized: true, msg })),
+    forbidden: jest.fn((msg) => ({ forbidden: true, msg })),
   };
 }
 
@@ -34,11 +35,15 @@ function userDetailRow({ municipalityId = 10, landkreisId = null, federalStateId
   ];
 }
 
-function municipalityRow({ id = 10, federalStateIds = [100], landkreisIds = [] } = {}) {
+// A municipality's federal states come from its landkreise: each landkreis is
+// given here with the federal states it lies in.
+function municipalityRow({ id = 10, landkreise = [] } = {}) {
   return {
     id,
-    federalStates: federalStateIds.map((fsId) => ({ id: fsId })),
-    landkreise: landkreisIds.map((lkId) => ({ id: lkId })),
+    landkreise: landkreise.map(({ id: lkId, federalStateIds = [] }) => ({
+      id: lkId,
+      federalStates: federalStateIds.map((fsId) => ({ id: fsId })),
+    })),
     locations: [],
   };
 }
@@ -49,14 +54,14 @@ beforeEach(() => {
 });
 
 describe("funding controller - find()", () => {
-  test("non-admin without a municipality is unauthorized and never queries fundings", async () => {
+  test("non-admin without a municipality is forbidden and never queries fundings", async () => {
     const ctx = makeCtx({ role: "authenticated" });
     mockFindMany.mockResolvedValueOnce([]); // user-detail lookup -> no rows
 
     const result = await fundingController.find(ctx);
 
-    expect(ctx.unauthorized).toHaveBeenCalledTimes(1);
-    expect(result).toEqual({ unauthorized: true, msg: expect.any(String) });
+    expect(ctx.forbidden).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ forbidden: true, msg: expect.any(String) });
     expect(mockFindMany).toHaveBeenCalledTimes(1); // only the user-detail lookup, no funding query
   });
 
@@ -65,7 +70,7 @@ describe("funding controller - find()", () => {
     mockFindMany
       .mockResolvedValueOnce(userDetailRow({ municipalityId: 10 }))
       .mockResolvedValueOnce([]);
-    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, federalStateIds: [100] }));
+    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, landkreise: [{ id: 50, federalStateIds: [100] }] }));
 
     await fundingController.find(ctx);
 
@@ -78,84 +83,98 @@ describe("funding controller - find()", () => {
     expect(hasFederalStateFilter).toBe(false);
   });
 
-  test("non-admin: a landkreis-only funding is shown to a user assigned to that landkreis", async () => {
+  test("non-admin: a landkreis-only funding is shown to users of a municipality in that landkreis", async () => {
+    const ctx = makeCtx({ role: "authenticated" });
+    mockFindMany
+      .mockResolvedValueOnce(userDetailRow({ municipalityId: 10 }))
+      .mockResolvedValueOnce([{ id: 1, applicationEligible: true, municipalities: [], landkreise: [{ id: 50 }], federalStates: [] }]);
+    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, landkreise: [{ id: 50 }, { id: 60 }] }));
+
+    const result = await fundingController.find(ctx);
+
+    expect(result.map((f) => f.id)).toEqual([1]);
+  });
+
+  test("non-admin: a landkreis-only funding is hidden from users of a municipality outside that landkreis", async () => {
+    const ctx = makeCtx({ role: "authenticated" });
+    mockFindMany
+      .mockResolvedValueOnce(userDetailRow({ municipalityId: 10 }))
+      .mockResolvedValueOnce([{ id: 1, applicationEligible: true, municipalities: [], landkreise: [{ id: 50 }], federalStates: [] }]);
+    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, landkreise: [{ id: 60 }] }));
+
+    const result = await fundingController.find(ctx);
+
+    expect(result).toEqual([]);
+  });
+
+  test("non-admin: a stray landkreis stored on a municipal user's profile is not consulted", async () => {
     const ctx = makeCtx({ role: "authenticated" });
     mockFindMany
       .mockResolvedValueOnce(userDetailRow({ municipalityId: 10, landkreisId: 50 }))
-      .mockResolvedValueOnce([{ id: 1, municipalities: [], landkreise: [{ id: 50 }], federalStates: [] }]);
-    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, landkreisIds: [50, 60] }));
-
-    const result = await fundingController.find(ctx);
-
-    expect(result.map((f) => f.id)).toEqual([1]);
-  });
-
-  test("non-admin: a landkreis-only funding is hidden from a user whose municipality lies in it but who is assigned to another landkreis", async () => {
-    const ctx = makeCtx({ role: "authenticated" });
-    mockFindMany
-      .mockResolvedValueOnce(userDetailRow({ municipalityId: 10, landkreisId: 60 }))
-      .mockResolvedValueOnce([{ id: 1, municipalities: [], landkreise: [{ id: 50 }], federalStates: [] }]);
-    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, landkreisIds: [50, 60] }));
+      .mockResolvedValueOnce([{ id: 1, applicationEligible: true, municipalities: [], landkreise: [{ id: 50 }], federalStates: [] }]);
+    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, landkreise: [{ id: 60 }] }));
 
     const result = await fundingController.find(ctx);
 
     expect(result).toEqual([]);
   });
 
-  test("non-admin: a user with no landkreis assigned falls back to the landkreise of their municipality", async () => {
+  test("non-admin: a federal-state-only funding is shown when the user's municipality lies in that state", async () => {
     const ctx = makeCtx({ role: "authenticated" });
     mockFindMany
       .mockResolvedValueOnce(userDetailRow({ municipalityId: 10 }))
-      .mockResolvedValueOnce([{ id: 1, municipalities: [], landkreise: [{ id: 50 }], federalStates: [] }]);
-    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, landkreisIds: [50] }));
+      .mockResolvedValueOnce([{ id: 1, applicationEligible: true, municipalities: [], landkreise: [], federalStates: [{ id: 100 }] }]);
+    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, landkreise: [{ id: 50, federalStateIds: [100] }] }));
 
     const result = await fundingController.find(ctx);
 
     expect(result.map((f) => f.id)).toEqual([1]);
   });
 
-  test("non-admin: a federal-state-only funding is shown to a user assigned to that federal state", async () => {
+  test("non-admin: a federal-state-only funding is hidden when the user's municipality lies in another state", async () => {
     const ctx = makeCtx({ role: "authenticated" });
     mockFindMany
-      .mockResolvedValueOnce(userDetailRow({ municipalityId: 10, federalStateId: 100 }))
-      .mockResolvedValueOnce([{ id: 1, municipalities: [], landkreise: [], federalStates: [{ id: 100 }] }]);
-    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, federalStateIds: [100, 200] }));
-
-    const result = await fundingController.find(ctx);
-
-    expect(result.map((f) => f.id)).toEqual([1]);
-  });
-
-  test("non-admin: a federal-state-only funding is hidden when the user is assigned to the municipality's other federal state", async () => {
-    const ctx = makeCtx({ role: "authenticated" });
-    mockFindMany
-      .mockResolvedValueOnce(userDetailRow({ municipalityId: 10, federalStateId: 200 }))
-      .mockResolvedValueOnce([{ id: 1, municipalities: [], landkreise: [], federalStates: [{ id: 100 }] }]);
-    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, federalStateIds: [100, 200] }));
+      .mockResolvedValueOnce(userDetailRow({ municipalityId: 10 }))
+      .mockResolvedValueOnce([{ id: 1, applicationEligible: true, municipalities: [], landkreise: [], federalStates: [{ id: 100 }] }]);
+    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, landkreise: [{ id: 50, federalStateIds: [200] }] }));
 
     const result = await fundingController.find(ctx);
 
     expect(result).toEqual([]);
   });
 
-  test("non-admin: keeps state-wide fundings (no municipalities restriction)", async () => {
+  test("non-admin: a funding without any level is hidden", async () => {
     const ctx = makeCtx({ role: "authenticated" });
     mockFindMany
       .mockResolvedValueOnce(userDetailRow({ municipalityId: 10 }))
-      .mockResolvedValueOnce([{ id: 1, municipalities: [] }, { id: 2 }]);
-    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, federalStateIds: [100] }));
+      .mockResolvedValueOnce([{ id: 1, applicationEligible: true, municipalities: [] }, { id: 2, applicationEligible: true }]);
+    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, landkreise: [{ id: 50, federalStateIds: [100] }] }));
 
     const result = await fundingController.find(ctx);
 
-    expect(result.map((f) => f.id)).toEqual([1, 2]);
+    expect(result).toEqual([]);
+  });
+
+  test("non-admin: a funding not open for application is hidden, except in the archive listing", async () => {
+    const funding = { id: 1, applicationEligible: false, municipalities: [{ id: 10 }] };
+    const run = async (query) => {
+      const ctx = makeCtx({ role: "authenticated" });
+      ctx.query = query;
+      mockFindMany.mockResolvedValueOnce(userDetailRow({ municipalityId: 10 })).mockResolvedValueOnce([funding]);
+      mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10 }));
+      return fundingController.find(ctx);
+    };
+
+    expect(await run({})).toEqual([]);
+    expect((await run({ withArchived: "true" })).map((f) => f.id)).toEqual([1]);
   });
 
   test("non-admin: keeps a funding restricted to the user's own municipality", async () => {
     const ctx = makeCtx({ role: "authenticated" });
     mockFindMany
       .mockResolvedValueOnce(userDetailRow({ municipalityId: 10 }))
-      .mockResolvedValueOnce([{ id: 1, municipalities: [{ id: 10 }] }]);
-    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, federalStateIds: [100] }));
+      .mockResolvedValueOnce([{ id: 1, applicationEligible: true, municipalities: [{ id: 10 }] }]);
+    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, landkreise: [{ id: 50, federalStateIds: [100] }] }));
 
     const result = await fundingController.find(ctx);
 
@@ -166,8 +185,8 @@ describe("funding controller - find()", () => {
     const ctx = makeCtx({ role: "authenticated" });
     mockFindMany
       .mockResolvedValueOnce(userDetailRow({ municipalityId: 10 }))
-      .mockResolvedValueOnce([{ id: 1, municipalities: [{ id: 99 }] }]);
-    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, federalStateIds: [100] }));
+      .mockResolvedValueOnce([{ id: 1, applicationEligible: true, municipalities: [{ id: 99 }] }]);
+    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, landkreise: [{ id: 50, federalStateIds: [100] }] }));
 
     const result = await fundingController.find(ctx);
 
@@ -178,8 +197,8 @@ describe("funding controller - find()", () => {
     const ctx = makeCtx({ role: "guest" });
     mockFindMany
       .mockResolvedValueOnce(userDetailRow({ municipalityId: 10 }))
-      .mockResolvedValueOnce([{ id: 1, municipalities: [{ id: 99 }] }]);
-    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, federalStateIds: [100] }));
+      .mockResolvedValueOnce([{ id: 1, applicationEligible: true, municipalities: [{ id: 99 }] }]);
+    mockFindOne.mockResolvedValueOnce(municipalityRow({ id: 10, landkreise: [{ id: 50, federalStateIds: [100] }] }));
 
     const result = await fundingController.find(ctx);
 
@@ -189,8 +208,8 @@ describe("funding controller - find()", () => {
   test("admin: no federalStates filter is added and no municipality post-filter is applied", async () => {
     const ctx = makeCtx({ role: "admin" });
     const allFundings = [
-      { id: 1, municipalities: [{ id: 99 }] },
-      { id: 2, municipalities: [] },
+      { id: 1, applicationEligible: true, municipalities: [{ id: 99 }] },
+      { id: 2, applicationEligible: true, municipalities: [] },
     ];
     mockFindMany.mockResolvedValueOnce(allFundings);
 
