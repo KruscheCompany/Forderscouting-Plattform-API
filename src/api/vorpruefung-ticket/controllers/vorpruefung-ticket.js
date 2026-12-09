@@ -74,7 +74,7 @@ async function overridePending(strapi, ctx, ticketId, decision, meta = {}) {
       ticketId,
       ...meta,
     });
-    return ctx.badRequest(t(ctx, "Diese Vorprüfung wurde bereits beantwortet."));
+    return ctx.badRequest(t(ctx, "vorpruefungAlreadyAnswered"));
   }
 
   // The query-engine layer above drops relation attributes, so overriddenBy is
@@ -100,7 +100,7 @@ async function overrideForProject(strapi, ctx) {
   const projectId = Number(ctx.request.body?.project);
   const type = ctx.request.body?.type;
   if (!Number.isInteger(projectId) || !TICKET_TYPES.includes(type)) {
-    return ctx.badRequest(t(ctx, "Projekt und Typ sind erforderlich."));
+    return ctx.badRequest(t(ctx, "vorpruefungProjectAndTypeRequired"));
   }
 
   const parsed = validateDecision(ctx.request.body);
@@ -110,7 +110,7 @@ async function overrideForProject(strapi, ctx) {
 
   const project = await strapi.entityService.findOne("api::project.project", projectId, { fields: ["id"] });
   if (!project) {
-    return ctx.badRequest(t(ctx, "Projekt nicht gefunden."));
+    return ctx.badRequest(t(ctx, "projectNotFound"));
   }
 
   const [live] = await strapi.entityService.findMany(
@@ -137,7 +137,7 @@ async function overrideForProject(strapi, ctx) {
       type,
       ticketId: live.id,
     });
-    return ctx.badRequest(t(ctx, "Diese Vorprüfung wurde bereits positiv beantwortet."));
+    return ctx.badRequest(t(ctx, "vorpruefungAlreadyPositive"));
   }
 
   // A declined or meeting-request answer stays in the history; the override
@@ -150,7 +150,7 @@ async function overrideForProject(strapi, ctx) {
         data: { supersededAt: new Date(), supersededReason: "override", liveKey: null },
       });
     if (count === 0) {
-      return ctx.badRequest(t(ctx, "Diese Anfrage wurde bereits durch eine neuere ersetzt."));
+      return ctx.badRequest(t(ctx, "vorpruefungSuperseded"));
     }
   }
 
@@ -174,7 +174,7 @@ async function overrideForProject(strapi, ctx) {
     );
   } catch (error) {
     if (isUniqueViolation(error)) {
-      return ctx.badRequest(t(ctx, "Für diese Vorprüfung läuft bereits eine Anfrage."));
+      return ctx.badRequest(t(ctx, "vorpruefungRequestPending"));
     }
     throw error;
   }
@@ -203,12 +203,12 @@ module.exports = createCoreController(
       const rawProjectId = ctx.query?.filters?.project;
       const projectId = Number(rawProjectId);
       if (!rawProjectId || !Number.isInteger(projectId)) {
-        return ctx.badRequest(t(ctx, "Projekt-ID fehlt oder ist ungültig."));
+        return ctx.badRequest(t(ctx, "vorpruefungInvalidProjectId"));
       }
 
       const canAccess = await userCanAccessProject(strapi, ctx.state.user, projectId);
       if (!canAccess) {
-        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Vorprüfungen einzusehen."));
+        return ctx.forbidden(t(ctx, "vorpruefungViewForbidden"));
       }
 
       return await strapi.entityService.findMany(
@@ -225,17 +225,17 @@ module.exports = createCoreController(
     async create(ctx) {
       const { project: projectId, type, notes } = ctx.request.body?.data || {};
       if (!projectId || !type) {
-        return ctx.badRequest(t(ctx, "Projekt und Typ sind erforderlich."));
+        return ctx.badRequest(t(ctx, "vorpruefungProjectAndTypeRequired"));
       }
 
       const project = await fetchProjectForRecipient(projectId);
       if (!project) {
-        return ctx.badRequest(t(ctx, "Projekt nicht gefunden."));
+        return ctx.badRequest(t(ctx, "projectNotFound"));
       }
 
       const canEdit = await userCanEditProject(strapi, ctx.state.user, projectId);
       if (!canEdit) {
-        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, für dieses Projekt eine Vorprüfung anzufragen."));
+        return ctx.forbidden(t(ctx, "vorpruefungRequestForbidden"));
       }
 
       const live = await strapi.entityService.findMany(
@@ -247,12 +247,12 @@ module.exports = createCoreController(
         }
       );
       if (live.length > 0) {
-        return ctx.badRequest(t(ctx, "Für diese Vorprüfung läuft bereits eine Anfrage."));
+        return ctx.badRequest(t(ctx, "vorpruefungRequestPending"));
       }
 
       const contact = resolveRecipientContact(type, project);
       if (!contact) {
-        return ctx.badRequest(t(ctx, "Für diese Vorprüfung ist keine Kontakt-E-Mail hinterlegt. Bitte hinterlegen Sie zuerst eine Kontakt-E-Mail für die Gemeinde bzw. den Fördermittelgeber."));
+        return ctx.badRequest(t(ctx, "vorpruefungNoContactEmail"));
       }
 
       const attempt = await nextAttempt(strapi, projectId, type);
@@ -265,7 +265,7 @@ module.exports = createCoreController(
         );
       } catch (error) {
         if (isUniqueViolation(error)) {
-          return ctx.badRequest(t(ctx, "Für diese Vorprüfung läuft bereits eine Anfrage."));
+          return ctx.badRequest(t(ctx, "vorpruefungRequestPending"));
         }
         throw error;
       }
@@ -280,16 +280,16 @@ module.exports = createCoreController(
         { fields: ["id", "supersededAt"], populate: { project: { fields: ["id"] } } }
       );
       if (!ticket || !ticket.project) {
-        return ctx.notFound(t(ctx, "Vorprüfung nicht gefunden."));
+        return ctx.notFound(t(ctx, "vorpruefungNotFound"));
       }
 
       const canEdit = await userCanEditProject(strapi, ctx.state.user, ticket.project.id);
       if (!canEdit) {
-        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Vorprüfung zu bearbeiten."));
+        return ctx.forbidden(t(ctx, "vorpruefungEditForbidden"));
       }
 
       if (ticket.supersededAt) {
-        return ctx.badRequest(t(ctx, "Diese Anfrage wurde bereits durch eine neuere ersetzt."));
+        return ctx.badRequest(t(ctx, "vorpruefungSuperseded"));
       }
 
       const { notes } = ctx.request.body?.data || {};
@@ -318,16 +318,16 @@ module.exports = createCoreController(
       );
 
       if (!ticket || !ticket.project) {
-        return ctx.notFound(t(ctx, "Vorprüfung nicht gefunden."));
+        return ctx.notFound(t(ctx, "vorpruefungNotFound"));
       }
 
       const canEdit = await userCanEditProject(strapi, ctx.state.user, ticket.project.id);
       if (!canEdit) {
-        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Vorprüfung erneut zu senden."));
+        return ctx.forbidden(t(ctx, "vorpruefungResendForbidden"));
       }
 
       if (ticket.supersededAt) {
-        return ctx.badRequest(t(ctx, "Diese Anfrage wurde bereits durch eine neuere ersetzt."));
+        return ctx.badRequest(t(ctx, "vorpruefungSuperseded"));
       }
 
       // An answered ticket is history and must stay untouched: retire it and
@@ -335,12 +335,12 @@ module.exports = createCoreController(
       // sends the mail. An unanswered one is only nudged.
       if (ticket.answeredAt) {
         if (ticket.status === "positiv") {
-          return ctx.badRequest(t(ctx, "Eine positiv beantwortete Vorprüfung kann nicht erneut angefragt werden."));
+          return ctx.badRequest(t(ctx, "vorpruefungPositiveCannotResend"));
         }
 
         const project = await fetchProjectForRecipient(ticket.project.id);
         if (!(project && resolveRecipientContact(ticket.type, project))) {
-          return ctx.badRequest(t(ctx, "Für diese Vorprüfung ist weiterhin keine Kontakt-E-Mail hinterlegt."));
+          return ctx.badRequest(t(ctx, "vorpruefungStillNoContactEmail"));
         }
 
         const { count } = await strapi.db
@@ -350,7 +350,7 @@ module.exports = createCoreController(
             data: { supersededAt: new Date(), supersededReason: "resend", liveKey: null },
           });
         if (count === 0) {
-          return ctx.badRequest(t(ctx, "Diese Anfrage wurde bereits durch eine neuere ersetzt."));
+          return ctx.badRequest(t(ctx, "vorpruefungSuperseded"));
         }
 
         let created;
@@ -393,7 +393,7 @@ module.exports = createCoreController(
           }
 
           if (replacement && isUniqueViolation(error)) {
-            return ctx.badRequest(t(ctx, "Für diese Vorprüfung läuft bereits eine Anfrage."));
+            return ctx.badRequest(t(ctx, "vorpruefungRequestPending"));
           }
           if (!replacement) {
             await strapi.db
@@ -418,7 +418,7 @@ module.exports = createCoreController(
         ? { email: ticket.reviewerContact, firstName: ticket.reviewerFirstName, lastName: ticket.reviewerLastName }
         : project && resolveRecipientContact(ticket.type, project);
       if (!contact) {
-        return ctx.badRequest(t(ctx, "Für diese Vorprüfung ist weiterhin keine Kontakt-E-Mail hinterlegt."));
+        return ctx.badRequest(t(ctx, "vorpruefungStillNoContactEmail"));
       }
 
       const token = crypto.randomUUID();
@@ -494,15 +494,15 @@ module.exports = createCoreController(
 
       const ticket = rows[0];
       if (!ticket) {
-        return ctx.notFound(t(ctx, "Dieser Link ist ungültig."));
+        return ctx.notFound(t(ctx, "vorpruefungLinkInvalid"));
       }
 
       if (new Date(ticket.tokenExpiresAt) < new Date()) {
-        return ctx.notFound(t(ctx, "Dieser Link ist ungültig."));
+        return ctx.notFound(t(ctx, "vorpruefungLinkInvalid"));
       }
 
       if (ticket.supersededAt) {
-        return ctx.notFound(t(ctx, "Dieser Link ist ungültig."));
+        return ctx.notFound(t(ctx, "vorpruefungLinkInvalid"));
       }
 
       // New-flow projects keep their chosen funding only in `fundingMatches`.
@@ -570,7 +570,7 @@ module.exports = createCoreController(
           reason: "invalid-expired-or-answered",
           ticketId: ticket?.id,
         });
-        return ctx.notFound(t(ctx, "Dieser Link ist ungültig, abgelaufen oder wurde bereits beantwortet."));
+        return ctx.notFound(t(ctx, "vorpruefungLinkInvalidOrUsed"));
       }
 
       auditLog(strapi, ctx, "vorpruefung.decision", {
@@ -597,7 +597,7 @@ module.exports = createCoreController(
           result: "denied",
           reason: "not-admin",
         });
-        return ctx.forbidden(t(ctx, "Nur Administratoren dürfen Vorprüfungen überschreiben."));
+        return ctx.forbidden(t(ctx, "vorpruefungOverrideAdminOnly"));
       }
 
       if (!ctx.params.id) {
@@ -610,13 +610,13 @@ module.exports = createCoreController(
         { fields: ["id", "status", "type", "answeredAt", "supersededAt"], populate: { project: { fields: ["id"] } } }
       );
       if (!ticket || !ticket.project) {
-        return ctx.notFound(t(ctx, "Vorprüfung nicht gefunden."));
+        return ctx.notFound(t(ctx, "vorpruefungNotFound"));
       }
       if (ticket.supersededAt) {
-        return ctx.badRequest(t(ctx, "Diese Anfrage wurde bereits durch eine neuere ersetzt."));
+        return ctx.badRequest(t(ctx, "vorpruefungSuperseded"));
       }
       if (ticket.answeredAt) {
-        return ctx.badRequest(t(ctx, "Diese Vorprüfung wurde bereits beantwortet."));
+        return ctx.badRequest(t(ctx, "vorpruefungAlreadyAnswered"));
       }
 
       const parsed = validateDecision(ctx.request.body);
@@ -634,12 +634,12 @@ module.exports = createCoreController(
     async resetForProject(ctx) {
       const projectId = Number(ctx.request.body?.project);
       if (!Number.isInteger(projectId)) {
-        return ctx.badRequest(t(ctx, "Projekt-ID fehlt oder ist ungültig."));
+        return ctx.badRequest(t(ctx, "vorpruefungInvalidProjectId"));
       }
 
       const canEdit = await userCanEditProject(strapi, ctx.state.user, projectId);
       if (!canEdit) {
-        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Vorprüfungen zurückzusetzen."));
+        return ctx.forbidden(t(ctx, "vorpruefungResetForbidden"));
       }
 
       // updateMany can't filter through the project relation (the joined

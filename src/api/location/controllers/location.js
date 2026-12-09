@@ -33,7 +33,7 @@ module.exports = createCoreController('api::location.location', ({ strapi }) => 
 
     // Check if the user has a municipality/landkreis assigned
     if (!isAdmin && !scope) {
-      return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, auf diese Standorte zuzugreifen. Keine Gemeinde zugewiesen."));
+      return ctx.forbidden(t(ctx, "locationsNoMunicipalityAssigned"));
     }
 
     // Apply municipality filter based on user role and parameters:

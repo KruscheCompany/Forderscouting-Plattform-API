@@ -4,6 +4,14 @@ const mockFindMany = jest.fn();
 const mockDbFindOne = jest.fn();
 const mockSuperUpdate = jest.fn();
 const mockDelete = jest.fn();
+const mockResolveUserScope = jest.fn();
+const SCOPE_CLAUSE = { municipality: { id: { $in: [3] } } };
+
+jest.mock("../../../../src/utils/scope-resolver", () => ({
+  ...jest.requireActual("../../../../src/utils/scope-resolver"),
+  resolveUserScope: (...args) => mockResolveUserScope(...args),
+  projectScopeClause: async (strapi, user) => (user.role.type === "admin" ? null : SCOPE_CLAUSE),
+}));
 
 jest.mock("@strapi/strapi", () => ({
   factories: {
@@ -41,6 +49,7 @@ beforeEach(() => {
   mockSuperUpdate.mockReset();
   mockSuperUpdate.mockResolvedValue({ data: { id: 7 } });
   mockDelete.mockReset();
+  mockResolveUserScope.mockReset();
 });
 
 describe("project update - archived key from the edit form", () => {
@@ -58,6 +67,11 @@ describe("project update - archived key from the edit form", () => {
     expect(ctx.forbidden).not.toHaveBeenCalled();
     expect(ctx.request.body.data).not.toHaveProperty("archived");
     expect(mockSuperUpdate).toHaveBeenCalledTimes(1);
+    expect(mockFindMany.mock.calls[0][1].filters).toEqual({
+      id: 7,
+      $or: [{ owner: { id: 5 } }, { editors: { id: 5 } }],
+      $and: [SCOPE_CLAUSE],
+    });
   });
 
   test("a non-leader still cannot archive a project", async () => {
@@ -120,16 +134,73 @@ describe("project update - archived key from the edit form", () => {
     expect(mockSuperUpdate).toHaveBeenCalledTimes(2);
   });
 
-  test("a leader keeps the leader path and never needs the stored value", async () => {
+  test("a leader actually changing archived keeps the leader path", async () => {
+    mockDbFindOne.mockResolvedValueOnce({ archived: true });
     mockFindMany
       .mockResolvedValueOnce([{ id: 7 }])
       .mockResolvedValueOnce([{ id: 7 }]);
     const ctx = makeCtx({ role: "leader", data: { archived: false } });
-    jest.spyOn(projectController, "_resolveProjectMunicipalityScope").mockResolvedValue([3]);
+    mockResolveUserScope.mockResolvedValue({ municipalityIds: [3] });
 
     await projectController.update(ctx);
 
-    expect(mockDbFindOne).not.toHaveBeenCalled();
+    expect(mockResolveUserScope).toHaveBeenCalledWith(expect.anything(), 5);
+    expect(mockFindMany.mock.calls[0][1].filters).toEqual({ id: 7, municipality: { id: { $in: [3] } } });
+    expect(mockSuperUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  test("a leader archiving a project they may not edit saves only archived", async () => {
+    mockDbFindOne.mockResolvedValueOnce({ archived: false });
+    mockFindMany
+      .mockResolvedValueOnce([{ id: 7 }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+    mockResolveUserScope.mockResolvedValue({ municipalityIds: [3] });
+    const ctx = makeCtx({
+      role: "leader",
+      data: { archived: true, title: "hijacked", editors: [5], readers: [5] },
+    });
+
+    await projectController.update(ctx);
+
+    expect(mockFindMany.mock.calls[1][1].filters).toEqual({
+      id: 7,
+      $or: [{ owner: { id: 5 } }, { editors: { id: 5 } }],
+      $and: [SCOPE_CLAUSE],
+    });
+    expect(ctx.request.body.data).toEqual({ archived: true });
+    expect(mockSuperUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  test("a leader archiving a project they edit keeps the rest of the form", async () => {
+    mockDbFindOne.mockResolvedValueOnce({ archived: false });
+    mockFindMany
+      .mockResolvedValueOnce([{ id: 7 }])
+      .mockResolvedValueOnce(ownedByUser)
+      .mockResolvedValueOnce([]);
+    mockResolveUserScope.mockResolvedValue({ municipalityIds: [3] });
+    const ctx = makeCtx({ role: "leader", data: { archived: true, title: "new title" } });
+
+    await projectController.update(ctx);
+
+    expect(ctx.request.body.data).toEqual({ archived: true, title: "new title" });
+    expect(mockSuperUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  test("a leader saving with an unchanged archived is a normal owner/editor edit", async () => {
+    mockDbFindOne.mockResolvedValueOnce({ archived: false });
+    mockFindMany.mockResolvedValueOnce(ownedByUser);
+    const ctx = makeCtx({ role: "leader", data: { title: "x", archived: false } });
+
+    await projectController.update(ctx);
+
+    expect(ctx.request.body.data).not.toHaveProperty("archived");
+    expect(mockResolveUserScope).not.toHaveBeenCalled();
+    expect(mockFindMany.mock.calls[0][1].filters).toEqual({
+      id: 7,
+      $or: [{ owner: { id: 5 } }, { editors: { id: 5 } }],
+      $and: [SCOPE_CLAUSE],
+    });
     expect(mockSuperUpdate).toHaveBeenCalledTimes(1);
   });
 });

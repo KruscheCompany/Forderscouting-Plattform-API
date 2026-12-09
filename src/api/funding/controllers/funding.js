@@ -8,6 +8,13 @@ const { resolveUserAssignedLevels, isFundingVisibleToLevels } = require("../../.
 
 const { createCoreController } = require("@strapi/strapi").factories;
 
+const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+const FUNDING_SOURCES_POPULATE = {
+  fields: ["key", "title"],
+  populate: { logo: { fields: ["url", "name"] } },
+};
+
 module.exports = createCoreController("api::funding.funding", ({ strapi }) => ({
   async find(ctx) {
     const isAdmin = ctx.state.user.role.type === "admin";
@@ -24,7 +31,7 @@ module.exports = createCoreController("api::funding.funding", ({ strapi }) => ({
     if (!isAdmin && !allLocations) {
       userLevels = await resolveUserAssignedLevels(strapi, ctx.state.user.id);
       if (!userLevels) {
-        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, auf diese Finanzierungen zuzugreifen. Keine Gemeinde zugewiesen."));
+        return ctx.forbidden(t(ctx, "fundingsNoMunicipalityAssigned"));
       }
     }
 
@@ -113,6 +120,7 @@ module.exports = createCoreController("api::funding.funding", ({ strapi }) => ({
         },
         federalStates: true,
         landkreise: true,
+        fundingSources: FUNDING_SOURCES_POPULATE,
         municipalities: {
           fields: "*",
           populate: { federalStates: { fields: "*" } },
@@ -133,12 +141,15 @@ module.exports = createCoreController("api::funding.funding", ({ strapi }) => ({
     else return entry;
   },
   async create(ctx) {
-    ctx.request.body.data.owner = ctx.state.user;
-    let entity = await super.create(ctx);
-    return entity;
+    const data = ctx.request.body?.data;
+    if (!isPlainObject(data)) return ctx.badRequest(t(ctx, "invalidRequestData"));
+    data.owner = ctx.state.user.id;
+    return await super.create(ctx);
   },
   async update(ctx) {
-    delete ctx.request.body.data.owner;
+    const data = ctx.request.body?.data;
+    if (!isPlainObject(data)) return ctx.badRequest(t(ctx, "invalidRequestData"));
+    delete data.owner;
     let filters = {
       $or: [
         {
@@ -358,7 +369,8 @@ module.exports = createCoreController("api::funding.funding", ({ strapi }) => ({
         tags: { fields: ["title", "status", "source"] },
         municipalities: true,
         federalStates: true,
-        landkreise: true
+        landkreise: true,
+        fundingSources: FUNDING_SOURCES_POPULATE
       },
     };
     let newOptions = null;
@@ -370,6 +382,7 @@ module.exports = createCoreController("api::funding.funding", ({ strapi }) => ({
         municipalities: true,
         federalStates: true,
         landkreise: true,
+        fundingSources: FUNDING_SOURCES_POPULATE,
       };
       newOptions.filters = getFundingFilters;
       newOptions.filters.$and.push({
@@ -436,7 +449,7 @@ module.exports = createCoreController("api::funding.funding", ({ strapi }) => ({
 
       if (!fileField) {
         strapi.log.warn('No file uploaded in proxy request');
-        return ctx.badRequest(t(ctx, 'No file was uploaded. Please provide a file in the "data" or "file" field.'));
+        return ctx.badRequest(t(ctx, "fundingUploadNoFile"));
       }
 
       // Validate file exists and is readable

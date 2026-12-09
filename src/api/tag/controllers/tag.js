@@ -87,7 +87,7 @@ module.exports = createCoreController("api::tag.tag", ({ strapi }) => ({
       }
     } catch (error) {
       strapi.log.error("suggestCreateTag error", error);
-      ctx.throw(500, t(ctx, "An internal error occurred. Please try again later."));
+      ctx.throw(500, t(ctx, "internalError"));
     }
   },
 
@@ -185,7 +185,7 @@ module.exports = createCoreController("api::tag.tag", ({ strapi }) => ({
       return entries;
     } catch (error) {
       strapi.log.error(error);
-      ctx.throw(500, t(ctx, "An internal error occurred. Please try again later."));
+      ctx.throw(500, t(ctx, "internalError"));
     }
   },
 }));

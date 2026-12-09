@@ -1,6 +1,12 @@
 "use strict";
 
 const mockFindMany = jest.fn();
+const mockProjectScopeClause = jest.fn();
+
+jest.mock("../../../../src/utils/scope-resolver", () => ({
+  ...jest.requireActual("../../../../src/utils/scope-resolver"),
+  projectScopeClause: (...args) => mockProjectScopeClause(...args),
+}));
 
 jest.mock("@strapi/strapi", () => ({
   factories: {
@@ -36,7 +42,13 @@ const ctx = { state: { user: { id: 1, role: { type: "admin" } } } };
 beforeEach(() => {
   mockFindMany.mockReset();
   mockFindMany.mockImplementation(async () => MUNICIPALITIES());
+  mockProjectScopeClause.mockReset();
+  mockProjectScopeClause.mockImplementation(async (strapi, user) =>
+    user.role.type === "admin" ? null : SCOPE_CLAUSE
+  );
 });
+
+const SCOPE_CLAUSE = { $or: [{ municipality: { id: { $in: [100] } } }, { owner: { id: 5 } }] };
 
 describe("municipality controller - find()", () => {
   test("municipality admin list shows federal states via landkreise", async () => {
@@ -65,5 +77,33 @@ describe("municipality controller - find()", () => {
     const { populate } = mockFindMany.mock.calls[0][1];
     expect(populate.landkreise).toEqual({ populate: { federalStates: true } });
     expect(populate.federalStates).toBeUndefined();
+  });
+});
+
+describe("municipality controller - find() project scope", () => {
+  const userCtx = (role) => ({ state: { user: { id: 5, role: { type: role } } } });
+
+  test.each(["authenticated", "leader", "guest", "landkreis_user", "landkreis_leader"])(
+    "a %s's populated projects are restricted by the project scope clause",
+    async (role) => {
+      const ctx = userCtx(role);
+
+      await controller.find(ctx);
+
+      expect(mockProjectScopeClause).toHaveBeenCalledWith(expect.anything(), ctx.state.user);
+      const { populate, filters } = mockFindMany.mock.calls[0][1];
+      expect(populate.projects.filters.$and).toContainEqual(SCOPE_CLAUSE);
+      expect(populate.projects.filters.$and).toContainEqual({ archived: false });
+      // The municipality list itself is not filtered.
+      expect(filters).toBeUndefined();
+    }
+  );
+
+  test("an admin's populated projects are not scoped", async () => {
+    await controller.find(ctx);
+
+    const { populate } = mockFindMany.mock.calls[0][1];
+    expect(populate.projects.filters.$and).not.toContainEqual(SCOPE_CLAUSE);
+    expect(populate.projects.filters.$and).toHaveLength(2);
   });
 });

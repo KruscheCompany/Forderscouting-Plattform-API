@@ -8,6 +8,9 @@ const {
   pickAssignedLevels,
   validateUserLevels,
   municipalityOfUser,
+  projectScopeClause,
+  isProjectInScope,
+  NO_PROJECTS,
 } = require("../../src/utils/scope-resolver");
 
 /**
@@ -418,6 +421,8 @@ describe("validateUserLevels", () => {
   const MISSING_PLACE = "Bitte weisen Sie dem Benutzer eine Verwaltung oder einen Landkreis zu";
   const GUEST_NEEDS_ORT = "Ein*e Gast muss einem Ort zugeordnet sein";
   const LEADER_NEEDS_MUNICIPALITY = "Ein*e Koordinator*in muss einer Verwaltung zugeordnet sein";
+  const NEEDS_MUNICIPALITY = "Bitte weisen Sie dem Benutzer eine Verwaltung zu";
+  const DISTRICT_NEEDS_LANDKREIS = "Ein*e Landkreis-Benutzer*in muss genau einem Landkreis zugeordnet sein";
   const ORT_OUTSIDE = "Der gewählte Ort liegt nicht in Ihrer Verwaltung";
   const validate = (roleType, levels) => validateUserLevels(strapi, { roleType, ...none, ...levels });
 
@@ -426,9 +431,23 @@ describe("validateUserLevels", () => {
     expect(await validate("authenticated", { municipalityId: 100, locationId: 1000 })).toBeNull();
   });
 
-  test("a landkreis-only user is valid, and may pick an Ort of any municipality in the landkreis", async () => {
-    expect(await validate("authenticated", { landkreisId: 10 })).toBeNull();
-    expect(await validate("authenticated", { landkreisId: 10, locationId: 3000 })).toBeNull();
+  test("a municipal user needs a municipality; a landkreis-only anchor is rejected", async () => {
+    expect(await validate("authenticated", { landkreisId: 10 })).toBe(NEEDS_MUNICIPALITY);
+    expect(await validate("authenticated", { landkreisId: 10, locationId: 3000 })).toBe(NEEDS_MUNICIPALITY);
+  });
+
+  test("a district user is valid with a landkreis only", async () => {
+    expect(await validate("landkreis_user", { landkreisId: 10 })).toBeNull();
+    expect(await validate("landkreis_leader", { landkreisId: 10 })).toBeNull();
+  });
+
+  test("a district role must have exactly a landkreis, no municipality or location", async () => {
+    for (const roleType of ["landkreis_user", "landkreis_leader"]) {
+      expect(await validate(roleType, { landkreisId: 10, municipalityId: 100 })).toBe(DISTRICT_NEEDS_LANDKREIS);
+      expect(await validate(roleType, { landkreisId: 10, locationId: 1000 })).toBe(DISTRICT_NEEDS_LANDKREIS);
+      expect(await validate(roleType, { municipalityId: 100 })).toBe(DISTRICT_NEEDS_LANDKREIS);
+      expect(await validate(roleType, {})).toBe(DISTRICT_NEEDS_LANDKREIS);
+    }
   });
 
   test("a leader on a municipality is valid", async () => {
@@ -448,13 +467,15 @@ describe("validateUserLevels", () => {
     expect(await validate("guest", { locationId: 1000, landkreisId: 10 })).toBe(GUEST_NEEDS_ORT);
   });
 
-  test("non-guest with both municipality and landkreis", async () => {
-    expect(await validate("authenticated", { municipalityId: 100, landkreisId: 10 })).toBe(MISSING_PLACE);
+  test("municipal user with both municipality and landkreis", async () => {
+    expect(await validate("authenticated", { municipalityId: 100, landkreisId: 10 })).toBe(NEEDS_MUNICIPALITY);
+    expect(await validate("leader", { municipalityId: 100, landkreisId: 10 })).toBe(NEEDS_MUNICIPALITY);
   });
 
-  test("non-guest with neither municipality nor landkreis", async () => {
-    expect(await validate("authenticated", {})).toBe(MISSING_PLACE);
-    expect(await validate("authenticated", { locationId: 1000 })).toBe(MISSING_PLACE);
+  test("municipal user with neither municipality nor landkreis", async () => {
+    expect(await validate("authenticated", {})).toBe(NEEDS_MUNICIPALITY);
+    expect(await validate("authenticated", { locationId: 1000 })).toBe(NEEDS_MUNICIPALITY);
+    expect(await validate("leader", {})).toBe(NEEDS_MUNICIPALITY);
   });
 
   test("leader with landkreis only", async () => {
@@ -463,7 +484,6 @@ describe("validateUserLevels", () => {
 
   test("non-guest Ort outside scope", async () => {
     expect(await validate("authenticated", { municipalityId: 100, locationId: 2000 })).toBe(ORT_OUTSIDE);
-    expect(await validate("authenticated", { landkreisId: 10, locationId: 2000 })).toBe(ORT_OUTSIDE);
   });
 
   test("an Ort whose anchor does not exist is outside scope", async () => {
@@ -478,5 +498,172 @@ describe("validateUserLevels", () => {
     expect(await validate("admin", { municipalityId: 100, locationId: 1000 })).toBeNull();
     expect(await validate("admin", { municipalityId: 100, landkreisId: 10 })).toBe(MISSING_PLACE);
     expect(await validate("admin", { municipalityId: 100, locationId: 2000 })).toBe(ORT_OUTSIDE);
+  });
+});
+
+describe("projectScopeClause", () => {
+  const OWN = (id) => [{ owner: { id } }, { editors: { id } }, { readers: { id } }];
+  const userOf = (id, type) => ({ id, role: { type } });
+  const strapiFor = (userDetailsByUserId) => makeFakeStrapi({ findOneFixtures: FIXTURES, userDetailsByUserId });
+
+  test("admin has no restriction and nothing is queried", async () => {
+    const strapi = { entityService: { findMany: jest.fn(), findOne: jest.fn() } };
+    expect(await projectScopeClause(strapi, userOf(1, "admin"))).toBeNull();
+    expect(strapi.entityService.findMany).not.toHaveBeenCalled();
+  });
+
+  test("a municipal leader sees their municipality plus own records, never district-level ones", async () => {
+    const strapi = strapiFor({ 5: { municipality: { id: 100 }, roleType: "leader" } });
+    const clause = await projectScopeClause(strapi, userOf(5, "leader"));
+    expect(clause).toEqual({ $or: [{ municipality: { id: { $in: [100] } } }, ...OWN(5)] });
+    expect(JSON.stringify(clause)).not.toContain("landkreis");
+  });
+
+  test("a municipal user is scoped like the leader", async () => {
+    const strapi = strapiFor({ 6: { municipality: { id: 200 }, roleType: "authenticated" } });
+    expect(await projectScopeClause(strapi, userOf(6, "authenticated"))).toEqual({
+      $or: [{ municipality: { id: { $in: [200] } } }, ...OWN(6)],
+    });
+  });
+
+  test("legacy transition: an authenticated user with only a landkreis keeps district scope until migrated", async () => {
+    const strapi = strapiFor({ 7: { landkreis: { id: 10 }, roleType: "authenticated" } });
+    const clause = await projectScopeClause(strapi, userOf(7, "authenticated"));
+    expect(clause).toEqual({
+      $or: [
+        { municipality: { id: { $in: expect.arrayContaining([100, 300]) } } },
+        { landkreis: { id: 10 } },
+        ...OWN(7),
+      ],
+    });
+    expect(clause.$or[0].municipality.id.$in).toHaveLength(2);
+  });
+
+  test("an authenticated user with both anchors is scoped by the municipality only", async () => {
+    const strapi = strapiFor({ 7: { landkreis: { id: 10 }, municipality: { id: 200 }, roleType: "authenticated" } });
+    expect(await projectScopeClause(strapi, userOf(7, "authenticated"))).toEqual({
+      $or: [{ municipality: { id: { $in: [200] } } }, ...OWN(7)],
+    });
+  });
+
+  test("a leader with only a landkreis anchor matches nothing (no legacy transition for leaders)", async () => {
+    const strapi = strapiFor({ 7: { landkreis: { id: 10 }, roleType: "leader" } });
+    expect(await projectScopeClause(strapi, userOf(7, "leader"))).toEqual({ id: { $lt: 0 } });
+  });
+
+  test.each(["landkreis_user", "landkreis_leader"])(
+    "%s sees linked municipalities, the district itself and own records",
+    async (roleType) => {
+      const strapi = strapiFor({ 8: { landkreis: { id: 10 }, roleType } });
+      const clause = await projectScopeClause(strapi, userOf(8, roleType));
+      expect(clause).toEqual({
+        $or: [
+          { municipality: { id: { $in: expect.arrayContaining([100, 300]) } } },
+          { landkreis: { id: 10 } },
+          ...OWN(8),
+        ],
+      });
+      expect(clause.$or[0].municipality.id.$in).toHaveLength(2);
+    }
+  );
+
+  test("a district role ignores a stray municipality anchor", async () => {
+    const strapi = strapiFor({ 9: { landkreis: { id: 10 }, municipality: { id: 200 }, roleType: "landkreis_user" } });
+    const clause = await projectScopeClause(strapi, userOf(9, "landkreis_user"));
+    expect(clause.$or[1]).toEqual({ landkreis: { id: 10 } });
+    expect(clause.$or[0].municipality.id.$in).not.toContain(200);
+  });
+
+  test("a district role without a landkreis matches nothing", async () => {
+    const strapi = strapiFor({ 9: { municipality: { id: 100 }, roleType: "landkreis_leader" } });
+    expect(await projectScopeClause(strapi, userOf(9, "landkreis_leader"))).toEqual({ id: { $lt: 0 } });
+  });
+
+  test("a guest with an assigned location matches that location", async () => {
+    const strapi = strapiFor({
+      10: { roleType: "guest", assignedLocation: { id: 7, municipality: { id: 100 } } },
+    });
+    expect(await projectScopeClause(strapi, userOf(10, "guest"))).toEqual({ location: { id: 7 } });
+  });
+
+  test("a guest with a free-text location matches the info.location string", async () => {
+    const strapi = strapiFor({ 11: { roleType: "guest", location: "Musterstadt" } });
+    expect(await projectScopeClause(strapi, userOf(11, "guest"))).toEqual({ info: { location: "Musterstadt" } });
+  });
+
+  test("a guest with both matches either", async () => {
+    const strapi = strapiFor({
+      12: { roleType: "guest", location: "Musterstadt", assignedLocation: { id: 7 } },
+    });
+    expect(await projectScopeClause(strapi, userOf(12, "guest"))).toEqual({
+      $or: [{ info: { location: "Musterstadt" } }, { location: { id: 7 } }],
+    });
+  });
+
+  test("a guest with neither matches nothing", async () => {
+    const strapi = strapiFor({ 13: { roleType: "guest" } });
+    expect(await projectScopeClause(strapi, userOf(13, "guest"))).toEqual({ id: { $lt: 0 } });
+  });
+
+  test("a user without an anchor matches nothing", async () => {
+    const strapi = strapiFor({ 14: { roleType: "authenticated" } });
+    expect(await projectScopeClause(strapi, userOf(14, "authenticated"))).toEqual({ id: { $lt: 0 } });
+  });
+
+  test("a user without a user-detail record matches nothing", async () => {
+    expect(await projectScopeClause(strapiFor({}), userOf(99, "leader"))).toEqual({ id: { $lt: 0 } });
+  });
+
+  test("a municipality that no longer exists matches nothing", async () => {
+    const strapi = strapiFor({ 15: { municipality: { id: 999 }, roleType: "leader" } });
+    expect(await projectScopeClause(strapi, userOf(15, "leader"))).toEqual({ id: { $lt: 0 } });
+  });
+
+  test("an unknown role type matches nothing", async () => {
+    const strapi = strapiFor({ 16: { municipality: { id: 100 }, roleType: "mystery" } });
+    expect(await projectScopeClause(strapi, userOf(16, "mystery"))).toEqual({ id: { $lt: 0 } });
+  });
+
+  test("the match-nothing clause is the exported NO_PROJECTS object, so callers can recognise it", async () => {
+    expect(NO_PROJECTS).toEqual({ id: { $lt: 0 } });
+    expect(await projectScopeClause(strapiFor({}), userOf(99, "leader"))).toBe(NO_PROJECTS);
+    const guest = strapiFor({ 13: { roleType: "guest" } });
+    expect(await projectScopeClause(guest, userOf(13, "guest"))).toBe(NO_PROJECTS);
+  });
+});
+
+describe("isProjectInScope", () => {
+  const userOf = (id, type) => ({ id, role: { type } });
+  const withCount = (userDetailsByUserId, count) => {
+    const strapi = makeFakeStrapi({ findOneFixtures: FIXTURES, userDetailsByUserId });
+    const countFn = jest.fn().mockResolvedValue(count);
+    strapi.db = { query: jest.fn(() => ({ count: countFn })) };
+    return { strapi, countFn };
+  };
+
+  test("admin is always in scope without querying", async () => {
+    const { strapi, countFn } = withCount({}, 0);
+    expect(await isProjectInScope(strapi, userOf(1, "admin"), 42)).toBe(true);
+    expect(strapi.db.query).not.toHaveBeenCalled();
+    expect(countFn).not.toHaveBeenCalled();
+  });
+
+  test("counts the project against the user's clause", async () => {
+    const { strapi, countFn } = withCount({ 5: { municipality: { id: 100 }, roleType: "leader" } }, 1);
+    expect(await isProjectInScope(strapi, userOf(5, "leader"), 42)).toBe(true);
+    expect(strapi.db.query).toHaveBeenCalledWith("api::project.project");
+    expect(countFn).toHaveBeenCalledWith({
+      where: {
+        $and: [
+          { id: 42 },
+          await projectScopeClause(strapi, userOf(5, "leader")),
+        ],
+      },
+    });
+  });
+
+  test("false when the project is not matched", async () => {
+    const { strapi } = withCount({ 5: { municipality: { id: 100 }, roleType: "leader" } }, 0);
+    expect(await isProjectInScope(strapi, userOf(5, "leader"), 42)).toBe(false);
   });
 });

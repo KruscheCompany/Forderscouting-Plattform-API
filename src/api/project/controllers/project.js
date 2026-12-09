@@ -3,8 +3,25 @@
 const { t } = require("../../../utils/i18n");
 const { emitToUser } = require("../../../utils/socket");
 const { buildEmailHtml, escapeHtml } = require("../../../utils/email-template");
-const { resolveUserScope, municipalityOfUser } = require("../../../utils/scope-resolver");
+const {
+  resolveUserScope,
+  municipalityOfUser,
+  projectScopeClause,
+  isProjectInScope,
+  NO_PROJECTS,
+} = require("../../../utils/scope-resolver");
+const {
+  ROLES,
+  isAdmin: isAdminUser,
+  isGuest: isGuestUser,
+  isAnyLeader,
+  isDistrictRole,
+  isDistrictLeader,
+} = require("../../../utils/roles");
+const { resolveCreateTarget, loadOwnAnchor } = require("../../../utils/project-create-target");
 const { auditLog } = require("../../../utils/audit-log");
+const { PROJECT_STATUSES, COUNTED_FILTER, isApproved, isCounted } = require("../../../utils/project-status");
+const { ApplicationError } = require("@strapi/utils").errors;
 const { createCoreController } = require("@strapi/strapi").factories;
 
 // A legacy free-text Ort that was never linked to a location record reaches
@@ -28,11 +45,19 @@ function locationIdOf(location) {
 // `find` the target type, and authenticated users and leaders may only use the
 // scoped findByMunicipality action. The Ort is therefore taken out of the body
 // and linked by the controller once it is checked against the user's own scope.
-async function takeLocationFromBody(strapi, ctx, projectId) {
+//
+// `allowedLocationIds` (create) are the Orte of the project's target; null
+// allows any. Left out (update), the user's own scope decides.
+async function takeLocationFromBody(
+  strapi,
+  ctx,
+  { projectId, allowedLocationIds, outsideMessage = "Der gewählte Ort liegt nicht in Ihrer Verwaltung" } = {}
+) {
   const data = ctx.request.body.data;
   const locationId = locationIdOf(data.location);
   delete data.location;
-  if (ctx.state.user.role.type === "admin") return { locationId };
+  if (locationId === null) return { locationId: null };
+  if (isAdminUser(ctx.state.user) || allowedLocationIds === null) return { locationId };
 
   if (projectId) {
     const stored = await strapi.db
@@ -40,9 +65,12 @@ async function takeLocationFromBody(strapi, ctx, projectId) {
       .findOne({ where: { id: projectId }, populate: { location: { select: ["id"] } } });
     if (stored?.location?.id === locationId) return { locationId: null };
   }
-  const scope = await resolveUserScope(strapi, ctx.state.user.id);
-  if (!scope?.locationIds.includes(locationId)) {
-    return { error: t(ctx, "Der gewählte Ort liegt nicht in Ihrer Verwaltung") };
+  const allowed =
+    allowedLocationIds !== undefined
+      ? allowedLocationIds
+      : (await resolveUserScope(strapi, ctx.state.user.id))?.locationIds;
+  if (!allowed?.includes(locationId)) {
+    return { error: t(ctx, outsideMessage) };
   }
   return { locationId };
 }
@@ -50,6 +78,65 @@ async function takeLocationFromBody(strapi, ctx, projectId) {
 async function linkLocation(strapi, projectId, locationId) {
   if (locationId === null || locationId === undefined) return;
   await strapi.entityService.update("api::project.project", projectId, { data: { location: locationId } });
+}
+
+// Fields of a new project that only the server decides. They are kept off the
+// body (Strapi may drop the relations anyway, see above) and linked after create.
+const CREATE_TARGET_FIELDS = ["owner", "municipality", "landkreis", "editors", "ownerUser"];
+
+// Read back after linking, so the create response carries them.
+const LINKED_POPULATE = {
+  owner: { fields: ["username"] },
+  municipality: { fields: ["title"] },
+  landkreis: { fields: ["title"] },
+  location: { fields: ["title"] },
+};
+
+// Links the target and returns the project with LINKED_POPULATE. If linking
+// fails, the half-made project (no owner, no municipality) is deleted on a
+// best-effort basis and the original error is rethrown.
+async function linkCreateTarget(strapi, projectId, target, locationId) {
+  if (projectId === null || projectId === undefined) return null;
+  const data = {
+    owner: target.ownerId,
+    municipality: target.municipalityId,
+    landkreis: target.landkreisId,
+    editors: target.editorIds,
+  };
+  if (locationId !== null && locationId !== undefined) data.location = locationId;
+  try {
+    return await strapi.entityService.update("api::project.project", projectId, {
+      data,
+      populate: LINKED_POPULATE,
+    });
+  } catch (linkError) {
+    strapi.log.error(`project create: linking project ${projectId} failed, deleting it: ${linkError.message}`);
+    try {
+      await strapi.entityService.delete("api::project.project", projectId);
+    } catch (cleanupError) {
+      strapi.log.error(`project create: could not delete unlinked project ${projectId}: ${cleanupError.message}`);
+    }
+    throw linkError;
+  }
+}
+
+// A populated relation in the create response's format: `{ data: { id, attributes } }`
+// when the response uses attributes (Strapi's default), else the plain record.
+function asResponseRelation(record, withAttributes) {
+  if (!withAttributes) return record ?? null;
+  if (!record) return { data: null };
+  const { id, ...attributes } = record;
+  return { data: { id, attributes } };
+}
+
+function withLinkedRelations(entity, linked) {
+  if (!linked || !entity?.data) return entity;
+  const withAttributes = Boolean(entity.data.attributes);
+  const target = withAttributes ? entity.data.attributes : entity.data;
+  Object.keys(LINKED_POPULATE).forEach((field) => {
+    target[field] = asResponseRelation(linked[field], withAttributes);
+  });
+  return entity;
 }
 
 // An admin can reject (delete) a pending tag while a project form that still
@@ -70,147 +157,67 @@ async function dropMissingTags(strapi, data) {
 
 const REMOVED_VISIBILITY = "only for me";
 
+// findOne returns the project, or whatever ctx.forbidden() returned when the
+// user may not see it (undefined in Strapi, a stub object in tests).
+const isProjectRecord = (value) =>
+  Boolean(value) && typeof value === "object" && value.id !== null && value.id !== undefined;
+
 module.exports = createCoreController("api::project.project", ({ strapi }) => ({
   async find(ctx) {
-    if (ctx.state.user.role.type != "guest") {
-      const visibilityOr = [
-        { owner: { id: ctx.state.user.id } },
-        { editors: { id: ctx.state.user.id } },
-        { readers: { id: ctx.state.user.id } },
+    const userId = ctx.state.user.id;
+    const filters = {
+      $or: [
+        { owner: { id: userId } },
+        { editors: { id: userId } },
+        { readers: { id: userId } },
         { visibility: "listed only" },
         { visibility: "all users" },
-      ];
-
-      const entries = await strapi.entityService.findMany(
-        "api::project.project",
+      ],
+      $and: [
         {
-          fields: [
-            "title",
-            "visibility",
-            "published",
-            "plannedStart",
-            "plannedEnd",
-            "status",
-            "updatedAt",
-            "applicationProcessSteps",
-            "fundingMatches"
+          $or: [
+            { published: true },
+            { $and: [{ published: false }, { owner: { id: userId } }] },
           ],
-          filters: {
-            $or: visibilityOr,
-            $and: [
-              {
-                $or: [
-                  {
-                    published: true,
-                  },
-                  {
-                    $and: [
-                      {
-                        published: false,
-                      },
-                      {
-                        owner: { id: ctx.state.user.id },
-                      },
-                    ],
-                  },
-                ],
-              },
-              {
-                archived: false,
-              },
-            ],
-          },
+        },
+        { archived: false },
+      ],
+    };
+    this._applyScope(filters, await projectScopeClause(strapi, ctx.state.user));
+
+    return await strapi.entityService.findMany("api::project.project", {
+      fields: [
+        "title",
+        "visibility",
+        "published",
+        "plannedStart",
+        "plannedEnd",
+        "status",
+        "projectStatus",
+        "updatedAt",
+        "applicationProcessSteps",
+        "fundingMatches",
+      ],
+      filters,
+      populate: {
+        owner: {
+          fields: ["username"],
           populate: {
-            owner: {
-              fields: ["username"],
-              populate: {
-                user_detail: {
-                  fields: ["fullName"],
-                  populate: { municipality: { fields: ["title"] } },
-                },
-              },
+            user_detail: {
+              fields: ["fullName", "location"],
+              populate: { municipality: { fields: ["title"] } },
             },
-            categories: { fields: ["title"] },
-            editors: { fields: ["username"] },
-            readers: { fields: ["username"] },
-            tags: { fields: ["title", "status", "source"] },
-            municipality: { fields: ["title", "id"] },
           },
-        }
-      );
-      return entries;
-    } else {
-      var guestScope = await this._getGuestLocation(ctx.state.user.id);
-
-      const visibilityOrGuest = [
-        { owner: { id: ctx.state.user.id } },
-        { editors: { id: ctx.state.user.id } },
-        { readers: { id: ctx.state.user.id } },
-        { visibility: "listed only" },
-        { visibility: "all users" },
-      ];
-
-      const entries = await strapi.entityService.findMany(
-        "api::project.project",
-        {
-          fields: [
-            "title",
-            "visibility",
-            "published",
-            "plannedStart",
-            "plannedEnd",
-            "status"
-          ],
-          filters: {
-            $or: visibilityOrGuest,
-            $and: [
-              {
-                $or: [
-                  {
-                    published: true,
-                  },
-                  {
-                    $and: [
-                      {
-                        published: false,
-                      },
-                      {
-                        owner: { id: ctx.state.user.id },
-                      },
-                    ],
-                  },
-                ],
-              },
-              {
-                archived: false,
-              },
-              this._buildGuestLocationFilterClause(guestScope),
-            ],
-          },
-          populate: {
-            owner: {
-              fields: ["username"],
-              populate: {
-                user_detail: {
-                  fields: ["fullName", "location"],
-                  populate: {
-                    municipality: { fields: ["title"] },
-                  },
-                },
-              },
-            },
-            categories: { fields: ["title"] },
-            editors: { fields: ["username"] },
-            readers: { fields: ["username"] },
-            tags: { fields: ["title", "status", "source"] },
-            municipality: { fields: ["title", "id"] },
-            info: "*",
-          },
-        }
-      );
-
-      return entries;
-    }
+        },
+        categories: { fields: ["title"] },
+        editors: { fields: ["username"] },
+        readers: { fields: ["username"] },
+        tags: { fields: ["title", "status", "source"] },
+        municipality: { fields: ["title", "id"] },
+        landkreis: { fields: ["id", "title"] },
+        info: "*",
+      },
+    });
   },
   async findOne(ctx) {
     let filters = {
@@ -252,8 +259,10 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       ],
       id: ctx.params.id,
     };
-    if (ctx.state.user.role.type == "admin") {
-      filters = { id: ctx.params.id }
+    if (isAdminUser(ctx.state.user)) {
+      filters = { id: ctx.params.id };
+    } else {
+      this._applyScope(filters, await projectScopeClause(strapi, ctx.state.user));
     }
 
     var entry = await strapi.entityService.findMany("api::project.project", {
@@ -271,6 +280,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
         applicationDecisionFiles: "*",
         fundingGuideline: { fields: ["title"], populate: { info: { fields: ["email"] } } },
         municipality: { fields: ["title", "verwaltungssitz", "financeContactEmail", "personnelContactEmail"] },
+        landkreis: { fields: ["id", "title"] },
         location: { fields: ["id", "title"] },
         financialPlan: { fields: ["description"], populate: { costAndFinance: "*" } },
       },
@@ -296,24 +306,44 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     else return entry;
   },
   async create(ctx) {
-    if (ctx.request.body?.data?.visibility === REMOVED_VISIBILITY) {
-      return ctx.badRequest(t(ctx, "Die Sichtbarkeit „nur für mich“ gibt es nicht mehr."));
+    const user = ctx.state.user;
+    const data = ctx.request.body?.data;
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      return ctx.badRequest(t(ctx, "invalidRequestData"));
     }
-    if (!hasLocation(ctx.request.body?.data?.location)) {
+    if (data.visibility === REMOVED_VISIBILITY) {
+      return ctx.badRequest(t(ctx, "projectVisibilityOnlyForMeRemoved"));
+    }
+    // Only admins and district roles can create a district-level project,
+    // which needs no Ort; everyone else is refused before any lookup.
+    const mayBeDistrictLevel = isAdminUser(user) || isDistrictRole(user);
+    if (!mayBeDistrictLevel && !hasLocation(data.location)) {
       return ctx.badRequest(t(ctx, "Bitte wählen Sie einen Ort aus"));
     }
-    ctx.request.body.data.owner = ctx.state.user;
-    await dropMissingTags(strapi, ctx.request.body.data);
-    const { locationId, error } = await takeLocationFromBody(strapi, ctx);
+    const target = await resolveCreateTarget(strapi, user, data);
+    if (target.error) {
+      const message = t(ctx, target.error);
+      return target.status === 400 ? ctx.badRequest(message) : ctx.forbidden(message);
+    }
+    const districtLevel = Boolean(target.landkreisId) && !target.municipalityId;
+    if (!districtLevel && !hasLocation(data.location)) {
+      return ctx.badRequest(t(ctx, "Bitte wählen Sie einen Ort aus"));
+    }
+    CREATE_TARGET_FIELDS.forEach((field) => delete data[field]);
+    await dropMissingTags(strapi, data);
+    const { locationId, error } = await takeLocationFromBody(strapi, ctx, {
+      allowedLocationIds: target.locationIds,
+      ...(districtLevel && { outsideMessage: "Der gewählte Ort liegt nicht in Ihrem Landkreis" }),
+    });
     if (error) return ctx.forbidden(error);
     const entity = await super.create(ctx);
-    await linkLocation(strapi, entity?.data?.id, locationId);
-    return entity;
+    const linked = await linkCreateTarget(strapi, entity?.data?.id, target, locationId);
+    return withLinkedRelations(entity, linked);
   },
   async update(ctx) {
     delete ctx.request.body.data.owner;
     if (ctx.request.body.data.visibility === REMOVED_VISIBILITY) {
-      return ctx.badRequest(t(ctx, "Die Sichtbarkeit „nur für mich“ gibt es nicht mehr."));
+      return ctx.badRequest(t(ctx, "projectVisibilityOnlyForMeRemoved"));
     }
     if (
       Object.prototype.hasOwnProperty.call(ctx.request.body.data, "location") &&
@@ -321,12 +351,28 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     ) {
       return ctx.badRequest(t(ctx, "Bitte wählen Sie einen Ort aus"));
     }
+    if (ctx.request.body.data.projectStatus) {
+      const stored = await strapi.db
+        .query("api::project.project")
+        .findOne({ where: { id: ctx.params.id }, select: ["status"] });
+      const sentStatus = ctx.request.body.data.status;
+      const effectiveStatus = sentStatus !== undefined ? sentStatus : stored && stored.status;
+      if (!effectiveStatus) {
+        return ctx.badRequest(
+          t(ctx, "projectStatusNeedsApplicationStatus")
+        );
+      }
+    }
     await dropMissingTags(strapi, ctx.request.body.data);
-    const isAdmin = ctx.state.user.role.type === "admin";
-    if (!isAdmin) delete ctx.request.body.data.municipality;
+    const user = ctx.state.user;
+    const isAdmin = isAdminUser(user);
+    if (!isAdmin) {
+      delete ctx.request.body.data.municipality;
+      delete ctx.request.body.data.landkreis;
+    }
     let locationId = null;
     if (Object.prototype.hasOwnProperty.call(ctx.request.body.data, "location")) {
-      const taken = await takeLocationFromBody(strapi, ctx, ctx.params.id);
+      const taken = await takeLocationFromBody(strapi, ctx, { projectId: ctx.params.id });
       if (taken.error) return ctx.forbidden(taken.error);
       locationId = taken.locationId;
     }
@@ -336,8 +382,9 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     );
 
     // The edit form sends the whole loaded project back, `archived` included.
-    // For anyone who may not archive, an unchanged value is not an archive attempt.
-    if (isArchiveChange && !isAdmin && ctx.state.user.role.type !== "leader") {
+    // An unchanged value is not an archive action, for leaders neither: their
+    // ordinary edits must still go through the owner/editor check below.
+    if (isArchiveChange && !isAdmin) {
       const stored = await strapi.db
         .query("api::project.project")
         .findOne({ where: { id: ctx.params.id }, select: ["archived"] });
@@ -348,31 +395,31 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     }
 
     if (isArchiveChange && !isAdmin) {
-      if (ctx.state.user.role.type !== "leader") {
+      if (!isAnyLeader(user)) {
         auditLog(strapi, ctx, "project.archive", {
           projectId: ctx.params.id,
           result: "denied",
           reason: "not-leader",
         });
-        return ctx.forbidden(t(ctx, "Nur die Gemeindeleitung darf Projektideen archivieren."));
+        return ctx.forbidden(t(ctx, "projectArchiveLeaderOnly"));
       }
-      const scopeIds = await this._resolveProjectMunicipalityScope(
-        ctx.state.user.id
-      );
-      if (!scopeIds || scopeIds.length === 0) {
+      // A municipal leader archives projects of their municipality, a district
+      // leader the district-level projects of their landkreis.
+      const archiveScope = await this._archiveScopeFilter(user);
+      if (!archiveScope) {
         auditLog(strapi, ctx, "project.archive", {
           projectId: ctx.params.id,
           result: "denied",
-          reason: "no-municipality-scope",
+          reason: isDistrictLeader(user) ? "no-landkreis-scope" : "no-municipality-scope",
         });
-        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Projektidee zu archivieren. Keine Gemeinde zugewiesen."));
+        return ctx.forbidden(t(ctx, "projectArchiveNoMunicipalityAssigned"));
       }
       const entry = await strapi.entityService.findMany(
         "api::project.project",
         {
           filters: {
             id: ctx.params.id,
-            municipality: { id: { $in: scopeIds } },
+            ...archiveScope,
           },
         }
       );
@@ -382,7 +429,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
           result: "denied",
           reason: "outside-scope",
         });
-        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Projektidee zu archivieren."));
+        return ctx.forbidden(t(ctx, "projectArchiveForbidden"));
       }
       auditLog(strapi, ctx, "project.archive", {
         projectId: ctx.params.id,
@@ -390,6 +437,16 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
         reason: "leader",
         archived: ctx.request.body.data.archived,
       });
+      // Archive rights don't include edit rights: a leader who isn't owner or
+      // editor may change only `archived`.
+      const mayEdit = await strapi.entityService.findMany("api::project.project", {
+        fields: ["id"],
+        filters: await this._editFilters(user, ctx.params.id),
+      });
+      if (mayEdit.length === 0) {
+        ctx.request.body.data = { archived: ctx.request.body.data.archived };
+        locationId = null;
+      }
       if (ctx.request.body.data.archived === true) {
         await this._cascadeDeletePrioritizedEntry(ctx.params.id);
       }
@@ -398,18 +455,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       return updated;
     }
 
-    let filters = {
-      $or: [
-        {
-          owner: { id: ctx.state.user.id },
-        },
-        {
-          editors: { id: ctx.state.user.id },
-        },
-      ],
-      id: ctx.params.id,
-    };
-    if (isAdmin) filters = { id: ctx.params.id };
+    const filters = isAdmin ? { id: ctx.params.id } : await this._editFilters(user, ctx.params.id);
     var entry = await strapi.entityService.findMany("api::project.project", {
       populate: {
         owner: { fields: ["username"] },
@@ -442,14 +488,13 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       await this._cascadeDeletePrioritizedEntry(ctx.params.id);
       return await super.delete(ctx);
     }
+    const filters = { id: ctx.params.id, owner: { id: ctx.state.user.id } };
+    this._applyScope(filters, await projectScopeClause(strapi, ctx.state.user));
     var entry = await strapi.entityService.findMany("api::project.project", {
       populate: {
         owner: { fields: ["username"] },
       },
-      filters: {
-        owner: { id: ctx.state.user.id },
-        id: ctx.params.id,
-      },
+      filters,
     });
     if (entry.length == 0)
       return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, dieses Projekt zu löschen"));
@@ -488,9 +533,8 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     });
   },
   async findArchived(ctx) {
-    const roleType = ctx.state.user.role.type;
-    const isAdmin = roleType === "admin";
-    const isLeader = roleType === "leader";
+    const isAdmin = isAdminUser(ctx.state.user);
+    const isLeader = isAnyLeader(ctx.state.user);
 
     const {
       municipality,
@@ -508,17 +552,11 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
         ? { archived: true }
         : this._buildBaseFilters(ctx.state.user, { archived: true });
     if (!isAdmin) {
-      const scopeIds = await this._resolveProjectMunicipalityScope(
-        ctx.state.user.id
-      );
-      if (!scopeIds || scopeIds.length === 0) {
-        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, auf archivierte Projektideen zuzugreifen. Keine Gemeinde zugewiesen."));
+      const clause = await projectScopeClause(strapi, ctx.state.user);
+      if (clause === NO_PROJECTS) {
+        return ctx.forbidden(t(ctx, "projectArchivedNoMunicipalityAssigned"));
       }
-      if (isLeader) {
-        filters.municipality = { id: { $in: scopeIds } };
-      } else {
-        filters.$and.push({ municipality: { id: { $in: scopeIds } } });
-      }
+      this._applyScope(filters, clause);
     }
 
     this._applyCustomFilters(filters, {
@@ -530,10 +568,6 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       search,
       location,
     });
-
-    if (roleType === "guest") {
-      await this._applyGuestLocationFilter(filters, ctx.state.user.id);
-    }
 
     const entries = await this._findArchivedEntries(filters);
 
@@ -577,6 +611,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
           "plannedEnd",
           "updatedAt",
           "status",
+          "projectStatus",
           "applicationProcessSteps",
           "fundingMatches",
         ],
@@ -676,7 +711,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       };
     } catch (error) {
       strapi.log.error(error);
-      ctx.throw(500, t(ctx, "An internal error occurred. Please try again later."));
+      ctx.throw(500, t(ctx, "internalError"));
     }
   },
   async publicFind() {
@@ -703,15 +738,21 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     );
     return entries;
   },
-  async duplicateProjectFromRequest(ctx, payload) {
-    var ctxlikeObj = {
-      state: JSON.parse(JSON.stringify(ctx.state)),
-      params: JSON.parse(JSON.stringify(ctx.params)),
+  // Throws on any failure so the request controller keeps the request and
+  // sends no acceptance mail.
+  async duplicateProjectFromRequest(ctx, request) {
+    const unavailable = () => {
+      throw new ApplicationError(t(ctx, "projectDuplicateUnavailable"));
     };
-    ctxlikeObj.params.id = payload.project.id;
-    var project = await this.findOne(ctxlikeObj);
-    payload.project = project;
-    await this.duplicateProject(ctx, payload);
+    const project = await this.findOne({
+      state: { user: ctx.state.user },
+      params: { id: request.project.id },
+      request: ctx.request,
+      forbidden: unavailable,
+      notFound: unavailable,
+    });
+    if (!isProjectRecord(project)) unavailable();
+    return await this.duplicateProject(ctx, { ...request, project });
   },
   async duplicateProjectDirectly(ctx) {
     var userInfo = await strapi
@@ -725,10 +766,13 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       },
     };
     var project = await this.findOne(ctx);
+    if (!isProjectRecord(project)) {
+      return ctx.forbidden(t(ctx, "Sie können diese Projektidee nicht duplizieren"));
+    }
     payload.project = project;
     if (
       project.visibility == "all users" ||
-      project.owner.id == ctx.state.user.id
+      project.owner?.id == ctx.state.user.id
     )
       return await this.duplicateProject(ctx, payload);
     else
@@ -750,20 +794,33 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
           ...payload.user.user_detail,
           roleType: payload.user.role?.type,
         });
+    // District roles: the copy becomes a district-level project of their own
+    // landkreis, read from the stored profile (the payload's user detail is
+    // not always populated with it).
+    //
+    // TRANSITIONAL: an old landkreis-only `authenticated` user (no stored
+    // municipality, a landkreis) is treated like a district user, matching the
+    // read scope projectScopeClause gives them. Remove together with that.
+    let districtLandkreisId = null;
+    let districtCopy = isDistrictRole(payload.user);
+    if (districtCopy) {
+      districtLandkreisId = (await loadOwnAnchor(strapi, payload.user.id)).landkreisId;
+    } else if (payload.user.role?.type === ROLES.USER && !ownMunicipality) {
+      const anchor = await loadOwnAnchor(strapi, payload.user.id);
+      if (!anchor.municipalityId && anchor.landkreisId) {
+        districtCopy = true;
+        districtLandkreisId = anchor.landkreisId;
+      }
+    }
     if (isAdmin) {
       // Admins have no anchor: the copy stays where the original is.
       project.municipality = project.municipality?.id ?? null;
-    } else if (ownMunicipality) {
-      project.municipality = ownMunicipality.id;
+      project.landkreis = project.landkreis?.id ?? null;
     } else {
-      // Landkreis-only users have no municipality of their own: the copy keeps
-      // the original's municipality, but only while it lies in their Landkreis.
-      const scope = project.municipality?.id
-        ? await resolveUserScope(strapi, payload.user.id)
-        : null;
-      project.municipality = scope?.municipalityIds.includes(project.municipality.id)
-        ? project.municipality.id
-        : null;
+      // Municipal roles and guests: the copy goes to their own municipality.
+      // District roles: set after filterObject below, which drops nulls.
+      project.municipality = !districtCopy && ownMunicipality ? ownMunicipality.id : null;
+      delete project.landkreis;
     }
     var keys = [
       "createdAt",
@@ -778,13 +835,13 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     var except = ["categories", "tags", "fundingGuideline"];
     var project = await this.filterObject(project, keys, except);
     project.dupFrom = { id: projectID };
-    try {
-      return await strapi.entityService.create("api::project.project", {
-        data: project,
-      });
-    } catch (e) {
-      return ctx.badRequest(e);
+    if (districtCopy) {
+      project.municipality = null;
+      project.landkreis = districtLandkreisId;
     }
+    return await strapi.entityService.create("api::project.project", {
+      data: project,
+    });
   },
   async totalDuplications() {
     return await strapi.db.query("api::project.project").count({
@@ -818,12 +875,12 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
   },
   async hasEditRole(ctx) {
     const project = await this.findOne(ctx);
-    if (
-      project.editors.includes(ctx.state.user.id) ||
-      project.owner.id == ctx.state.user.id
-    )
-      return true;
-    else return false;
+    if (!isProjectRecord(project)) return false;
+    const userId = ctx.state.user.id;
+    return (
+      (project.editors || []).some((editor) => (editor?.id ?? editor) == userId) ||
+      project.owner?.id == userId
+    );
   },
   async projectDashboardStat(ctx) {
     try {
@@ -839,19 +896,14 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       } = ctx.query;
 
       const baseFilters = this._buildBaseFilters(ctx.state.user);
-      const isAdmin = ctx.state.user.role.type === 'admin';
+      const isAdmin = isAdminUser(ctx.state.user);
 
       if (!isAdmin) {
-        const scopeIds = await this._resolveProjectMunicipalityScope(
-          ctx.state.user.id
-        );
-
-        if (!scopeIds || scopeIds.length === 0) {
-          return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, auf diese Projekte zuzugreifen. Keine Gemeinde zugewiesen."));
+        const clause = await projectScopeClause(strapi, ctx.state.user);
+        if (clause === NO_PROJECTS) {
+          return ctx.forbidden(t(ctx, "projectsNoMunicipalityAssigned"));
         }
-
-        if (!baseFilters.$and) baseFilters.$and = [];
-        baseFilters.$and.push({ municipality: { id: { $in: scopeIds } } });
+        this._applyScope(baseFilters, clause);
       }
 
       // applicationStep is filtered in JS after fetch (Strapi doesn't support JSON field queries natively)
@@ -864,10 +916,6 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
         search,
         location,
       });
-
-      if (ctx.state.user.role.type === "guest") {
-        await this._applyGuestLocationFilter(baseFilters, ctx.state.user.id);
-      }
 
       let allProjects = await strapi.entityService.findMany(
         "api::project.project",
@@ -917,15 +965,13 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       const activeFilters = JSON.parse(JSON.stringify(baseFilters));
       const totalFilters = JSON.parse(JSON.stringify(baseFilters));
 
-      // When no status filter is provided: active = inProgress (null), total excludes rejectionNotice
+      // When no status filter is provided: active = inProgress (null), total excludes rejected and stopped projects
       if (!statusParam) {
         if (!activeFilters.$and) activeFilters.$and = [];
         activeFilters.$and.push({ status: null });
 
         if (!totalFilters.$and) totalFilters.$and = [];
-        totalFilters.$and.push({
-          $or: [{ status: null }, { status: { $in: ["sentToFunding", "grantNotice"] } }]
-        });
+        totalFilters.$and.push(COUNTED_FILTER);
       }
 
       let totalProjects, activeProjects;
@@ -933,7 +979,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       if (applicationStep) {
         const filteredForTotal = allProjects.filter(project => {
           if (statusParam) return true;
-          return project.status === null || project.status === "sentToFunding" || project.status === "grantNotice";
+          return isCounted(project);
         });
         const filteredForActive = allProjects.filter(project => {
           if (statusParam) return true;
@@ -954,11 +1000,9 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       };
 
       allProjects.forEach(project => {
-        // Exclude rejectionNotice from financial sums when no explicit status filter is set
-        if (!statusParam) {
-          if (project.status !== null && project.status !== "sentToFunding" && project.status !== "grantNotice") {
-            return;
-          }
+        // Exclude rejected and stopped projects from financial sums when no explicit status filter is set
+        if (!statusParam && !isCounted(project)) {
+          return;
         }
 
         if (project.financialPlan && project.financialPlan.costAndFinance) {
@@ -997,7 +1041,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       };
     } catch (error) {
       strapi.log.error(error);
-      ctx.throw(500, t(ctx, "An internal error occurred. Please try again later."));
+      ctx.throw(500, t(ctx, "internalError"));
     }
   },
 
@@ -1015,7 +1059,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       } = ctx.query;
 
       const queryOptions = {
-        fields: ["id", "title", "status", "updatedAt", "applicationProcessSteps", "fundingMatches"],
+        fields: ["id", "title", "status", "projectStatus", "updatedAt", "applicationProcessSteps", "fundingMatches"],
         sort: 'updatedAt:desc',
         populate: {
           municipality: { fields: ["id", "title"] },
@@ -1024,7 +1068,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       };
 
       const baseFilters = this._buildBaseFilters(ctx.state.user);
-      const isAdmin = ctx.state.user.role.type === 'admin';
+      const isAdmin = isAdminUser(ctx.state.user);
 
       const prioritizedEntries = await strapi.entityService.findMany(
         "api::prioritized-project.prioritized-project",
@@ -1039,16 +1083,11 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       }
 
       if (!isAdmin) {
-        const scopeIds = await this._resolveProjectMunicipalityScope(
-          ctx.state.user.id
-        );
-
-        if (!scopeIds || scopeIds.length === 0) {
-          return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, auf diese Projekte zuzugreifen. Keine Gemeinde zugewiesen."));
+        const clause = await projectScopeClause(strapi, ctx.state.user);
+        if (clause === NO_PROJECTS) {
+          return ctx.forbidden(t(ctx, "projectsNoMunicipalityAssigned"));
         }
-
-        if (!baseFilters.$and) baseFilters.$and = [];
-        baseFilters.$and.push({ municipality: { id: { $in: scopeIds } } });
+        this._applyScope(baseFilters, clause);
       }
 
       // applicationStep is filtered in JS after fetch (Strapi doesn't support JSON field queries natively)
@@ -1061,10 +1100,6 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
         search,
         location,
       });
-
-      if (ctx.state.user.role.type === "guest") {
-        await this._applyGuestLocationFilter(baseFilters, ctx.state.user.id);
-      }
 
       queryOptions.filters = baseFilters;
 
@@ -1106,7 +1141,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       return entries;
     } catch (error) {
       strapi.log.error(error);
-      ctx.throw(500, t(ctx, "An internal error occurred. Please try again later."));
+      ctx.throw(500, t(ctx, "internalError"));
     }
   },
 
@@ -1123,14 +1158,27 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     }
   },
 
-  /**
-   * Resolves the set of municipality ids a non-admin user is scoped to:
-   * their own municipality, or (for a landkreis-level user) every
-   * municipality linked to their landkreis. Returns null if neither is set.
-   */
-  async _resolveProjectMunicipalityScope(userId) {
-    const scope = await resolveUserScope(strapi, userId);
-    return scope ? scope.municipalityIds : null;
+  // null when the leader has no anchor.
+  async _archiveScopeFilter(user) {
+    if (isDistrictLeader(user)) {
+      const { landkreisId } = await loadOwnAnchor(strapi, user.id);
+      return landkreisId ? { landkreis: { id: landkreisId } } : null;
+    }
+    const userScope = await resolveUserScope(strapi, user.id);
+    const scopeIds = userScope ? userScope.municipalityIds : null;
+    return scopeIds && scopeIds.length > 0 ? { municipality: { id: { $in: scopeIds } } } : null;
+  },
+  // A null clause (admin) leaves the filters untouched.
+  _applyScope(filters, clause) {
+    if (clause === null || clause === undefined) return filters;
+    if (!filters.$and) filters.$and = [];
+    filters.$and.push(clause);
+    return filters;
+  },
+
+  async _editFilters(user, projectId) {
+    const filters = { id: projectId, $or: [{ owner: { id: user.id } }, { editors: { id: user.id } }] };
+    return this._applyScope(filters, await projectScopeClause(strapi, user));
   },
 
   _buildBaseFilters(user, { archived = false } = {}) {
@@ -1186,7 +1234,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       }
     }
 
-    // "inProgress" maps to null in the DB; other values are stored as strings
+    // "inProgress" maps to a null status; the follow-up values live in projectStatus, the rest in status
     if (status !== undefined) {
       const statusValues = status.includes(',') ? status.split(',').filter(Boolean) : [status];
 
@@ -1198,8 +1246,13 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
         }
 
         const stringValues = statusValues.filter(s => s !== 'inProgress');
-        if (stringValues.length > 0) {
-          statusConditions.push({ status: { $in: stringValues } });
+        const applicationValues = stringValues.filter(s => !PROJECT_STATUSES.includes(s));
+        const projectValues = stringValues.filter(s => PROJECT_STATUSES.includes(s));
+        if (applicationValues.length > 0) {
+          statusConditions.push({ status: { $in: applicationValues } });
+        }
+        if (projectValues.length > 0) {
+          statusConditions.push({ projectStatus: { $in: projectValues } });
         }
 
         if (statusConditions.length === 1) {
@@ -1247,53 +1300,12 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     }
   },
 
-  // Shared by find(), _applyGuestLocationFilter(), and validateApplicationAccess()
-  // so there is exactly one place that fetches a guest's location scope.
-  // Returns BOTH the legacy free-text string and (once assigned) the real
-  // location relation id - callers match on either, so a guest whose record
-  // hasn't been backfilled to the relation yet keeps working unchanged.
-  async _getGuestLocation(userId) {
-    const userDetails = await strapi.entityService.findMany(
-      "api::user-detail.user-detail",
-      {
-        filters: { user: { id: userId } },
-        populate: { assignedLocation: { fields: ["id"] } },
-      }
-    );
-    const detail = userDetails?.[0];
-    return {
-      locationString: detail?.location || null,
-      assignedLocationId: detail?.assignedLocation?.id || null,
-    };
-  },
-
-  // Builds the filter clause matching either the legacy string or the new
-  // relation id. Fails closed (matches nothing) if a guest has neither -
-  // never silently drops the location restriction entirely.
-  _buildGuestLocationFilterClause({ locationString, assignedLocationId }) {
-    const clauses = [];
-    if (locationString) clauses.push({ info: { location: locationString } });
-    if (assignedLocationId) clauses.push({ location: { id: assignedLocationId } });
-    if (clauses.length === 0) return { id: { $lt: 0 } };
-    if (clauses.length === 1) return clauses[0];
-    return { $or: clauses };
-  },
-
-  async _applyGuestLocationFilter(baseFilters, userId) {
-    const guestScope = await this._getGuestLocation(userId);
-
-    if (!baseFilters.$and) {
-      baseFilters.$and = [];
-    }
-    baseFilters.$and.push(this._buildGuestLocationFilterClause(guestScope));
-  },
-
   async validateApplicationAccess(ctx) {
     try {
       const { id } = ctx.params;
       const loggedInUser = ctx.state.user;
-      const isAdmin = ctx.state.user.role.type === 'admin';
-      const isGuest = ctx.state.user.role.type === 'guest';
+      const isAdmin = isAdminUser(loggedInUser);
+      const isGuest = isGuestUser(loggedInUser);
 
       if (!id) {
         return ctx.badRequest(t(ctx, "Project ID is required"));
@@ -1319,33 +1331,15 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
         return ctx.notFound(t(ctx, "Project not found"));
       }
 
-      if (isGuest) {
-        const guestScope = await this._getGuestLocation(loggedInUser.id);
-        const projectLocationString = project.info?.location;
-        const projectLocationId = project.location?.id;
-
-        const stringMatch =
-          guestScope.locationString && projectLocationString && guestScope.locationString === projectLocationString;
-        const relationMatch =
-          guestScope.assignedLocationId && projectLocationId && guestScope.assignedLocationId === projectLocationId;
-
-        // Dev-only telemetry for the string->relation cutover (see the
-        // admin-hierarchy overhaul plan, section 5) - once this never logs
-        // "string" anymore in production, the free-text location fields are
-        // safe to remove.
-        if (stringMatch || relationMatch) {
-          strapi.log.debug(
-            `guest location match for project ${project.id}: ${relationMatch ? "relation" : "string"}`
-          );
-        }
-
-        if (!stringMatch && !relationMatch) {
-          return {
-            id: project.id,
-            accessGranted: false,
-            message: "Sie haben keinen Zugriff auf Projekte außerhalb Ihres Standorts."
-          };
-        }
+      if (!isAdmin && !(await isProjectInScope(strapi, loggedInUser, project.id))) {
+        return {
+          id: project.id,
+          accessGranted: false,
+          message: isGuest
+            ? // Dot-free key (see de.json): "Sie haben keinen Zugriff auf Projekte außerhalb Ihres Standorts."
+              t(ctx, "projectOutsideLocationAccess")
+            : t(ctx, "Sie sind nicht berechtigt, diese Projektdetails anzuzeigen"),
+        };
       }
 
       if (
@@ -1378,7 +1372,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       }
     } catch (error) {
       strapi.log.error(error);
-      ctx.throw(500, t(ctx, "An internal error occurred. Please try again later."));
+      ctx.throw(500, t(ctx, "internalError"));
     }
   },
 
@@ -1389,18 +1383,18 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     // itself (token type Full access, or Custom with this action selected).
     const isApiToken = ctx.state.auth && ctx.state.auth.strategy && ctx.state.auth.strategy.name === "api-token";
     if (!isApiToken) {
-      return ctx.unauthorized(t(ctx, "Dieser Endpunkt erfordert einen gültigen API-Token."));
+      return ctx.unauthorized(t(ctx, "apiTokenRequired"));
     }
 
     const projectId = ctx.params.projectId;
     const fundings = ctx.request.body && ctx.request.body.data && ctx.request.body.data.fundings;
 
     if (!Array.isArray(fundings) || fundings.length === 0) {
-      return ctx.badRequest(t(ctx, "data.fundings muss ein nicht-leeres Array sein."));
+      return ctx.badRequest(t(ctx, "fundingSuggestionsFundingsRequired"));
     }
 
     const project = await strapi.entityService.findOne("api::project.project", projectId, {
-      fields: ["title", "fundingMatches", "archived", "status"],
+      fields: ["title", "fundingMatches", "archived", "status", "projectStatus"],
       populate: {
         owner: {
           fields: ["username", "email"],
@@ -1418,7 +1412,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     }
 
     // Archived and granted projects are done scouting - vendor syncs for them are a no-op.
-    if (project.archived || project.status === "grantNotice") {
+    if (project.archived || isApproved(project)) {
       return { received: fundings.length, notified: 0, skipped: true };
     }
 
@@ -1530,9 +1524,9 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     const userId = ctx.state.user.id;
     const isOwner = project.owner && project.owner.id === userId;
     const isEditor = (project.editors || []).some((editor) => editor.id === userId);
-    const isAdmin = ctx.state.user.role.type === "admin";
+    const isAdmin = isAdminUser(ctx.state.user);
 
-    if (!isOwner && !isEditor && !isAdmin) {
+    if (!isAdmin && (!(isOwner || isEditor) || !(await isProjectInScope(strapi, ctx.state.user, projectId)))) {
       return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Aktion durchzuführen"));
     }
 
@@ -1560,9 +1554,9 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     const userId = ctx.state.user.id;
     const isOwner = project.owner && project.owner.id === userId;
     const isEditor = (project.editors || []).some((editor) => editor.id === userId);
-    const isAdmin = ctx.state.user.role.type === "admin";
+    const isAdmin = isAdminUser(ctx.state.user);
 
-    if (!isOwner && !isEditor && !isAdmin) {
+    if (!isAdmin && (!(isOwner || isEditor) || !(await isProjectInScope(strapi, ctx.state.user, projectId)))) {
       return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Aktion durchzuführen"));
     }
 
@@ -1576,11 +1570,11 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     );
 
     if (!suggestion || !suggestion.project || suggestion.project.id !== Number(projectId)) {
-      return ctx.notFound(t(ctx, "Funding suggestion not found"));
+      return ctx.notFound(t(ctx, "fundingSuggestionNotFound"));
     }
 
     if (suggestion.status !== "notified") {
-      return ctx.badRequest(t(ctx, "Dieser Vorschlag wurde bereits bearbeitet."));
+      return ctx.badRequest(t(ctx, "fundingSuggestionAlreadyHandled"));
     }
 
     await strapi.entityService.update("api::funding-suggestion.funding-suggestion", suggestion.id, {

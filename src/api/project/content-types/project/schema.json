@@ -182,6 +182,26 @@
         "grantNotice",
         "rejectionNotice"
       ]
+    },
+    "projectStatus": {
+      "type": "enumeration",
+      "enum": [
+        "inImplementation",
+        "completed",
+        "stoppedOrPostponed"
+      ]
+    },
+    "sentToFundingAt": {
+      "type": "datetime"
+    },
+    "grantNoticeAt": {
+      "type": "datetime"
+    },
+    "landkreis": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::landkreis.landkreis",
+      "inversedBy": "projects"
     }
   }
 }

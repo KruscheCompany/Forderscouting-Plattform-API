@@ -19,19 +19,19 @@ module.exports = createCoreController(
   ({ strapi }) => ({
     async create(ctx) {
       if (!ctx.state.user || ctx.state.user.role.type !== "admin") {
-        return ctx.forbidden(t(ctx, "Nur Administrator*innen können einen Systemhinweis veröffentlichen."));
+        return ctx.forbidden(t(ctx, "systemRibbonPublishAdminOnly"));
       }
       if (hasUnsafeLinkUrl(ctx)) {
-        return ctx.badRequest(t(ctx, "linkUrl muss eine http(s)-URL sein."));
+        return ctx.badRequest(t(ctx, "systemRibbonInvalidLink"));
       }
       return super.create(ctx);
     },
     async update(ctx) {
       if (!ctx.state.user || ctx.state.user.role.type !== "admin") {
-        return ctx.forbidden(t(ctx, "Nur Administrator*innen können einen Systemhinweis zurückziehen."));
+        return ctx.forbidden(t(ctx, "systemRibbonWithdrawAdminOnly"));
       }
       if (hasUnsafeLinkUrl(ctx)) {
-        return ctx.badRequest(t(ctx, "linkUrl muss eine http(s)-URL sein."));
+        return ctx.badRequest(t(ctx, "systemRibbonInvalidLink"));
       }
       return super.update(ctx);
     },

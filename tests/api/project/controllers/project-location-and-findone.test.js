@@ -79,7 +79,7 @@ describe("project create/update - the Ort is required", () => {
   });
 
   test("update that does not touch the location is not blocked by the check", async () => {
-    mockFindMany.mockResolvedValueOnce([]);
+    mockFindMany.mockResolvedValue([]);
 
     const result = await projectController.update(
       makeCtx({ params: { id: 7 }, body: { data: { fundingCheckSteps: [] } } })
