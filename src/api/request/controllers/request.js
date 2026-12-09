@@ -3,7 +3,7 @@
 const { t } = require("../../../utils/i18n");
 const { buildEmailHtml, escapeHtml } = require("../../../utils/email-template");
 const { municipalityOfUser, isProjectInScope, resolveUserScope } = require("../../../utils/scope-resolver");
-const { ROLES, isGuest, isMunicipalLeader } = require("../../../utils/roles");
+const { ROLES, isGuest, isMunicipalLeader, isDistrictRole } = require("../../../utils/roles");
 const { parseRelationId } = require("../../../utils/relation-id");
 /**
  *  request controller
@@ -127,11 +127,10 @@ module.exports = createCoreController("api::request.request", ({ strapi }) => ({
       roleType: request[0].user.role?.type,
     });
     // Who is told about the accepted request: the municipal leader of the
-    // requester's municipality, or - for a requester anchored only to a
-    // landkreis (district user, legacy landkreis-only user) - the district
-    // leader of that landkreis. Guests are always anchored by location.
+    // requester's municipality, or the district leader of a district
+    // requester's landkreis.
     const requesterLandkreisId =
-      !requesterMunicipality && request[0].user.role?.type !== ROLES.GUEST
+      !requesterMunicipality && isDistrictRole(request[0].user)
         ? requesterDetail?.landkreis?.id ?? null
         : null;
     let leaderFilters = null;
