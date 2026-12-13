@@ -1781,6 +1781,7 @@
     "": "You cannot delete an account other than your own."
   },
   "Sie können keine Daten an eine andere Verwaltung als Ihre eigene übertragen": "You cannot transfer data to an administration other than your own",
+  "Sie können nur Ihre eigenen Daten übertragen": "You can only transfer your own data",
   "Sie können keine Daten an sich selbst übertragen": {
     " Und/oder der Benutzer, zu dem Sie übertragen, existiert nicht": {
       "": "You cannot transfer data to yourself. And/or the user you're transferring to does not exist."
