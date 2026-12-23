@@ -137,26 +137,12 @@ module.exports = createCoreController(
      */
     async simpleFindMunicipalities(ctx) {
       try {
-        // Get basic sorting options from query
-        const sort = ctx.query._sort || 'title:asc';
-
-        // Set up the filter object
-        var filterObj = {
+        // Never pass the caller's filters or sort on: through relations they reach
+        // private user fields such as the password reset token.
+        return await strapi.entityService.findMany("api::municipality.municipality", {
           fields: ["id", "title"],
-          sort: sort,
-        };
-
-        // If there are any specific filters in the query, apply them
-        if (ctx.query.filters) {
-          filterObj.filters = ctx.query.filters;
-        }
-
-        const entries = await strapi.entityService.findMany(
-          "api::municipality.municipality",
-          filterObj
-        );
-
-        return entries;
+          sort: "title:asc",
+        });
       } catch (error) {
         strapi.log.error(error);
         ctx.throw(500, t(ctx, "internalError"));
