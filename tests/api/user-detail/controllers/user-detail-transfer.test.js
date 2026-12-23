@@ -99,6 +99,24 @@ describe("user-detail controller - transferData() source user", () => {
     expect(controller.transferDataToUser).toHaveBeenCalledWith(ctx, { count: {} }, 2);
   });
 
+  test.each([
+    ["a leader", { userId: 1, role: "leader", toId: 5 }, inMunicipality(1, "leader")],
+    ["an admin", { userId: 1, role: "admin", toId: 5, fromId: 2 }, user(1, "admin", {})],
+  ])("%s cannot move data to a guest of the same municipality", async (_label, request, caller) => {
+    const guest = user(5, "guest", {
+      municipality: { id: 100 },
+      assignedLocation: { id: 1000, municipality: { id: 100 } },
+    });
+    stubUsers(caller, inMunicipality(2), guest);
+    const ctx = makeCtx(request);
+
+    await controller.transferData.call(controller, ctx);
+
+    expect(ctx.forbidden).toHaveBeenCalledWith(require("../../../../de.json").dataTransferToGuest);
+    expect(require("../../../../de.json").dataTransferToGuest).toEqual(expect.any(String));
+    expect(controller.transferDataToUser).not.toHaveBeenCalled();
+  });
+
   test("a missing target user is refused", async () => {
     stubUsers(inMunicipality(1));
     const ctx = makeCtx({ userId: 1, role: "authenticated", toId: 5 });
@@ -163,6 +181,20 @@ describe("user-detail controller - changeOwnership() new owner", () => {
     await controller.changeOwnership.call(controller, ctx);
 
     expect(mockUpdate).toHaveBeenCalledWith("api::project.project", 77, { data: { owner: 5 } });
+  });
+
+  test.each([
+    ["a leader", "leader", inMunicipality(1, "leader")],
+    ["an admin", "admin", user(1, "admin", {})],
+  ])("%s cannot make a guest the owner", async (_label, role, caller) => {
+    mockDbFindOne.mockResolvedValue({ id: 77 });
+    stubUsers(caller, user(5, "guest", { assignedLocation: { id: 1000, municipality: { id: 100 } } }));
+    const ctx = ownershipCtx({ role });
+
+    await controller.changeOwnership.call(controller, ctx);
+
+    expect(ctx.forbidden).toHaveBeenCalledWith(require("../../../../de.json").dataTransferToGuest);
+    expect(mockUpdate).not.toHaveBeenCalled();
   });
 
   test("an admin owner may hand a document to any user", async () => {

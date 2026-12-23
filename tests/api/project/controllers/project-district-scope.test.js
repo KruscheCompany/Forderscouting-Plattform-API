@@ -412,3 +412,66 @@ describe("funding suggestions", () => {
     expect(mockCount).not.toHaveBeenCalled();
   });
 });
+
+describe("dashboard level filter (Landkreis / Verwaltung)", () => {
+  const endpoints = ["getApplicationProcess", "projectDashboardStat", "findArchived"];
+  const run = (endpoint, ctx) => projectController[endpoint](ctx);
+  const districtLevel = (id) => ({ $and: [{ landkreis: { id } }, { municipality: { id: { $null: true } } }] });
+
+  test.each(endpoints)("%s: a district user's municipality filter is added next to the scope", async (endpoint) => {
+    await run(endpoint, makeCtx({ userId: 9, role: "landkreis_user", query: { municipality: "11" } }));
+
+    const { $and } = lastProjectQuery().filters;
+    expect($and).toContainEqual(districtScope(9));
+    expect($and).toContainEqual({ municipality: { id: { $in: [11] } } });
+  });
+
+  test.each(endpoints)("%s: a district user's districtLevel is always their own Landkreis", async (endpoint) => {
+    await run(endpoint, makeCtx({ userId: 9, role: "landkreis_leader", query: { districtLevel: "99" } }));
+
+    const { $and } = lastProjectQuery().filters;
+    expect($and).toContainEqual(districtScope(9));
+    expect($and).toContainEqual(districtLevel(3));
+  });
+
+  test.each(endpoints)("%s: a municipality outside the district still keeps the scope clause", async (endpoint) => {
+    await run(endpoint, makeCtx({ userId: 9, role: "landkreis_user", query: { municipality: "500" } }));
+
+    const { $and } = lastProjectQuery().filters;
+    expect($and).toContainEqual(districtScope(9));
+    expect($and).toContainEqual({ municipality: { id: { $in: [500] } } });
+  });
+
+  test.each(endpoints)("%s: a leader's level params are ignored", async (endpoint) => {
+    await run(
+      endpoint,
+      makeCtx({ userId: 5, role: "leader", query: { municipality: "11", districtLevel: "3", landkreis: "3" } })
+    );
+
+    const { $and } = lastProjectQuery().filters;
+    expect($and).toContainEqual(municipalScope(5, [10]));
+    expect($and.filter(isScopeClause)).toEqual([municipalScope(5, [10])]);
+  });
+
+  test.each(endpoints)("%s: an admin's landkreis filter", async (endpoint) => {
+    await run(endpoint, makeCtx({ userId: 1, role: "admin", query: { landkreis: "3" } }));
+
+    expect(lastProjectQuery().filters.$and).toContainEqual({
+      $or: [{ landkreis: { id: 3 } }, { municipality: { landkreise: { id: 3 } } }],
+    });
+  });
+
+  test.each(endpoints)("%s: an admin's municipality filter still works", async (endpoint) => {
+    await run(endpoint, makeCtx({ userId: 1, role: "admin", query: { municipality: "10,11" } }));
+
+    expect(lastProjectQuery().filters.$and).toContainEqual({ municipality: { id: { $in: [10, 11] } } });
+  });
+});
+
+describe("dashboard rows carry the Landkreis", () => {
+  test("findArchived populates landkreis", async () => {
+    await projectController.findArchived(makeCtx({ userId: 1, role: "admin" }));
+
+    expect(lastProjectQuery().populate.landkreis).toEqual({ fields: ["id", "title"] });
+  });
+});

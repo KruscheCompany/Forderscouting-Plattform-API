@@ -154,6 +154,10 @@ module.exports = createCoreController(
       if (!toUser || !fromUser) {
         return ctx.notFound(t(ctx, "dataTransferInvalidTarget"));
       }
+      // Guests only read, so they must not become owners.
+      if (toUser.role?.type === "guest") {
+        return ctx.forbidden(t(ctx, "dataTransferToGuest"));
+      }
       if (!sameAdministration(this._detailOf(fromUser), this._detailOf(toUser))) {
         return ctx.forbidden(t(ctx, "Sie können keine Daten an eine andere Verwaltung als Ihre eigene übertragen"));
       }
@@ -512,7 +516,7 @@ module.exports = createCoreController(
           .controller("api::project.project")
           .countArchived(),
         users: await strapi.db.query("plugin::users-permissions.user").count(),
-        watchlists: await strapi.controller("api::watchlist.watchlist").count(),
+        watchlists: await strapi.db.query("api::watchlist.watchlist").count(),
         municipalities: await strapi
           .controller("api::municipality.municipality")
           .count(),
@@ -1162,6 +1166,10 @@ module.exports = createCoreController(
 
       if (document == null || newOwner == null)
         return ctx.notFound(t(ctx, "Projekt oder neuer Besitzer nicht gefunden"));
+
+      if (newOwner.role?.type === "guest") {
+        return ctx.forbidden(t(ctx, "dataTransferToGuest"));
+      }
 
       if (!isAdmin) {
         const owner = await this.checkUserAvailable(ctx.state.user.id);

@@ -19,6 +19,7 @@ const {
   isDistrictLeader,
 } = require("../../../utils/roles");
 const { resolveCreateTarget, loadOwnAnchor } = require("../../../utils/project-create-target");
+const { levelFilterClause, prioritizedListFilter } = require("../../../utils/dashboard-filters");
 const { auditLog } = require("../../../utils/audit-log");
 const { PROJECT_STATUSES, COUNTED_FILTER, isApproved, isCounted } = require("../../../utils/project-status");
 const { ApplicationError } = require("@strapi/utils").errors;
@@ -537,7 +538,6 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     const isLeader = isAnyLeader(ctx.state.user);
 
     const {
-      municipality,
       status,
       investive: detailsInvestive,
       categories,
@@ -559,8 +559,8 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       this._applyScope(filters, clause);
     }
 
+    this._applyScope(filters, await levelFilterClause(strapi, ctx.state.user, ctx.query));
     this._applyCustomFilters(filters, {
-      municipality: isAdmin ? municipality : undefined,
       status,
       detailsInvestive,
       categories,
@@ -623,7 +623,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
             populate: {
               user_detail: {
                 fields: ["fullName"],
-                populate: { municipality: { fields: ["title"] } },
+                populate: { municipality: { fields: ["title"] }, landkreis: { fields: ["title"] } },
               },
             },
           },
@@ -632,6 +632,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
           readers: { fields: ["username"] },
           tags: { fields: ["title", "status", "source"] },
           municipality: { fields: ["title", "id"] },
+          landkreis: { fields: ["id", "title"] },
           info: { fields: ["location"] },
         },
       }
@@ -885,7 +886,6 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
   async projectDashboardStat(ctx) {
     try {
       const {
-        municipality,
         status: statusParam,
         investive: detailsInvestive,
         categories,
@@ -907,8 +907,8 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       }
 
       // applicationStep is filtered in JS after fetch (Strapi doesn't support JSON field queries natively)
+      this._applyScope(baseFilters, await levelFilterClause(strapi, ctx.state.user, ctx.query));
       this._applyCustomFilters(baseFilters, {
-        municipality: isAdmin ? municipality : undefined,
         status: statusParam,
         detailsInvestive,
         categories,
@@ -1048,8 +1048,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
   async getApplicationProcess(ctx) {
     try {
       const {
-        municipality,
-        status,
+          status,
         investive: detailsInvestive,
         categories,
         tags,
@@ -1063,6 +1062,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
         sort: 'updatedAt:desc',
         populate: {
           municipality: { fields: ["id", "title"] },
+          landkreis: { fields: ["id", "title"] },
           info: { fields: ["location"] },
         }
       };
@@ -1070,9 +1070,14 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       const baseFilters = this._buildBaseFilters(ctx.state.user);
       const isAdmin = isAdminUser(ctx.state.user);
 
+      const shownLists = await prioritizedListFilter(strapi, ctx.state.user, ctx.query.prioritizedIn);
       const prioritizedEntries = await strapi.entityService.findMany(
         "api::prioritized-project.prioritized-project",
-        { fields: ["id"], populate: { project: { fields: ["id"] } } }
+        {
+          fields: ["id"],
+          ...(shownLists && { filters: shownLists }),
+          populate: { project: { fields: ["id"] } },
+        }
       );
       const prioritizedProjectIds = prioritizedEntries
         .filter((e) => e.project)
@@ -1091,8 +1096,8 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       }
 
       // applicationStep is filtered in JS after fetch (Strapi doesn't support JSON field queries natively)
+      this._applyScope(baseFilters, await levelFilterClause(strapi, ctx.state.user, ctx.query));
       this._applyCustomFilters(baseFilters, {
-        municipality: isAdmin ? municipality : undefined,
         status,
         detailsInvestive,
         categories,
@@ -1209,7 +1214,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     return filters;
   },
 
-  _applyCustomFilters(baseFilters, { municipality, status, detailsInvestive, categories, tags, search, location }) {
+  _applyCustomFilters(baseFilters, { status, detailsInvestive, categories, tags, search, location }) {
     const additionalFilters = [];
 
     if (search) {
@@ -1222,15 +1227,6 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
         additionalFilters.push({ info: { location: locations[0] } });
       } else if (locations.length > 1) {
         additionalFilters.push({ $or: locations.map(loc => ({ info: { location: loc } })) });
-      }
-    }
-
-    if (municipality) {
-      const municipalityIds = municipality.includes(',') ? municipality.split(',').filter(Boolean) : [municipality];
-      if (municipalityIds.length === 1) {
-        additionalFilters.push({ municipality: { id: municipalityIds[0] } });
-      } else if (municipalityIds.length > 1) {
-        additionalFilters.push({ municipality: { id: { $in: municipalityIds } } });
       }
     }
 

@@ -171,4 +171,4 @@ async function resolveCreateTarget(strapi, user, data = {}) {
   };
 }
 
-module.exports = { resolveCreateTarget, loadOwnAnchor };
+module.exports = { resolveCreateTarget, loadOwnAnchor, municipalOwnerIds };

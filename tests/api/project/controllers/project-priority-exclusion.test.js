@@ -76,4 +76,33 @@ describe("getApplicationProcess - prioritized-project exclusion", () => {
       expect.arrayContaining([{ id: { $notIn: [99, 123] } }])
     );
   });
+
+  test("passes the shown lists to the prioritized lookup", async () => {
+    const ctx = makeCtx({ role: "admin", query: { prioritizedIn: "municipality:12" } });
+    mockFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+
+    await projectController.getApplicationProcess(ctx);
+
+    const [uid, options] = mockFindMany.mock.calls[0];
+    expect(uid).toBe("api::prioritized-project.prioritized-project");
+    expect(options.filters).toEqual({ $or: [{ municipality: { id: 12 } }] });
+  });
+
+  test("without prioritizedIn the lookup has no filter", async () => {
+    const ctx = makeCtx({ role: "admin" });
+    mockFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+
+    await projectController.getApplicationProcess(ctx);
+
+    expect(mockFindMany.mock.calls[0][1].filters).toBeUndefined();
+  });
+
+  test("rows populate landkreis", async () => {
+    const ctx = makeCtx({ role: "admin" });
+    mockFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+
+    await projectController.getApplicationProcess(ctx);
+
+    expect(mockFindMany.mock.calls[1][1].populate.landkreis).toEqual({ fields: ["id", "title"] });
+  });
 });

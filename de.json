@@ -1468,7 +1468,15 @@
     "prioritizeSuccess": "Projektidee erfolgreich priorisiert",
     "removePrioritySuccess": "Projektidee erfolgreich aus der Priorisierung entfernt",
     "unarchive": "Aus dem Archiv wiederherstellen",
-    "archive": "Archivieren"
+    "archive": "Archivieren",
+    "landkreisFilter": "Landkreis",
+    "levelFilter": "Landkreis / Verwaltung",
+    "levelGroupLandkreis": "Landkreis",
+    "levelGroupMunicipalities": "Verwaltungen",
+    "districtProjects": "Landkreis-Projekte",
+    "selectLevelPrompt": "Bitte wählen Sie einen Landkreis oder eine Verwaltung",
+    "readOnlyList": "Nur ansehen",
+    "readOnlyListHint": "Diese Prioritätenliste wird von einer anderen Stelle gepflegt. Sie können sie ansehen, aber nicht ändern."
   },
   "aiFundingCheck": "Fördermittelcheck",
   "AI funding check": "Fördermittelcheck",
@@ -1665,6 +1673,7 @@
   "projectCreateNoMunicipalityUsers": "Diese Verwaltung hat noch keine Benutzer*innen. Ein Projekt kann erst angelegt werden, wenn es dort Benutzer*innen gibt.",
   "Ein Projekt kann nicht gleichzeitig einer Verwaltung und einem Landkreis zugeordnet werden": "Ein Projekt kann nicht gleichzeitig einer Verwaltung und einem Landkreis zugeordnet werden",
   "Der gewählte Ort liegt nicht in Ihrem Landkreis": "Der gewählte Ort liegt nicht in Ihrem Landkreis",
+  "Bitte wählen Sie eine Verwaltung aus": "Bitte wählen Sie eine Verwaltung aus",
   "Bitte wählen Sie eine*n Benutzer*in dieser Verwaltung aus": "Bitte wählen Sie eine*n Benutzer*in dieser Verwaltung aus",
   "Ihrem Konto ist keine Verwaltung zugewiesen": "Ihrem Konto ist keine Verwaltung zugewiesen",
   "Ihrem Konto ist kein Landkreis zugewiesen": "Ihrem Konto ist kein Landkreis zugewiesen",
@@ -1982,6 +1991,8 @@
   "landkreisDeleteHasUsers": "Kann nicht löschen. Es gibt Benutzer, die mit diesem Landkreis verbunden sind.",
   "locationsNoMunicipalityAssigned": "Sie sind nicht berechtigt, auf diese Standorte zuzugreifen. Keine Gemeinde zugewiesen.",
   "maintenanceModeAdminOnly": "Nur Administrator*innen können den Wartungsmodus ändern.",
+  "locationDeleteHasGuests": "Kann nicht löschen. Diesem Ort sind noch Gäste (Ehrenamt) zugeordnet. Bitte ordnen Sie diese zuerst einem anderen Ort zu.",
+  "municipalityDeleteHasLocations": "Kann nicht löschen. Dieser Verwaltung sind noch Orte zugeordnet. Bitte löschen Sie diese Orte zuerst oder ordnen Sie sie einer anderen Verwaltung zu.",
   "municipalityDeleteHasUsers": "Kann nicht löschen. Es gibt Benutzer, die mit dieser Gemeinde verbunden sind.",
   "prioritizedProjectMissingProject": "Projekt-ID fehlt.",
   "prioritizedProjectAlreadyPrioritized": "Diese Projektidee ist bereits priorisiert.",
@@ -2006,6 +2017,7 @@
   "systemRibbonWithdrawAdminOnly": "Nur Administrator*innen können einen Systemhinweis zurückziehen.",
   "userDetailCreateForbidden": "Sie können für diesen Benutzer keinen Eintrag erstellen.",
   "userDetailUpdateForbidden": "Sie können diesen Eintrag für diesen Benutzer nicht ändern.",
+  "dataTransferToGuest": "Sie können keine Daten an Gäste (Ehrenamt) übertragen.",
   "dataTransferInvalidTarget": "Sie können keine Daten an sich selbst übertragen. Und/oder der Benutzer, zu dem Sie übertragen, existiert nicht.",
   "statisticsAdminOnly": "Nur Administrator*innen können Statistiken einsehen.",
   "invalidType": "Ungültiger Typ.",
@@ -2034,5 +2046,9 @@
   "userDeleteHasData": "Mit diesem Konto sind Daten verknüpft. Übertragen Sie diese Daten zuerst.",
   "invalidRequestData": "Die Anfrage enthält keine gültigen Daten.",
   "projectStatusNeedsApplicationStatus": "Ein Projektstatus kann erst gewählt werden, wenn ein Antragsstatus gesetzt ist.",
-  "projectDuplicateUnavailable": "Die Projektidee kann nicht mehr dupliziert werden. Sie ist archiviert oder nicht mehr verfügbar."
+  "projectDuplicateUnavailable": "Die Projektidee kann nicht mehr dupliziert werden. Sie ist archiviert oder nicht mehr verfügbar.",
+  "projectCreate": {
+    "owner": "Projektverantwortliche*r",
+    "districtProject": "Landkreis-Projekt"
+  }
 }

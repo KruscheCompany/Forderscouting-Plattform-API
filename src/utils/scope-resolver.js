@@ -140,6 +140,7 @@ async function loadUserDetail(strapi, userId) {
   return { ...detail, roleType: detail.user?.role?.type ?? null };
 }
 
+const DISTRICT_ROLE_TYPES = [ROLES.DISTRICT_LEADER, ROLES.DISTRICT_USER];
 const isGuest = (detail) => detail.roleType === ROLES.GUEST;
 
 /**
@@ -154,14 +155,17 @@ function municipalityOfUser(detail) {
 
 /**
  * The user's anchor is the only thing that decides their scope: a guest's
- * location, otherwise their municipality, otherwise their landkreis. A
- * non-guest's profile Ort is never an anchor.
+ * location, a district role's landkreis, otherwise their municipality,
+ * otherwise their landkreis. A non-guest's profile Ort is never an anchor,
+ * nor is a municipality left over on a district role's profile.
  */
 function resolveDetailAnchorScope(strapi, detail) {
   if (isGuest(detail)) {
     return detail.assignedLocation ? resolveScope(strapi, { locationId: detail.assignedLocation.id }) : null;
   }
-  if (detail.municipality) return resolveScope(strapi, { municipalityId: detail.municipality.id });
+  if (detail.municipality && !DISTRICT_ROLE_TYPES.includes(detail.roleType)) {
+    return resolveScope(strapi, { municipalityId: detail.municipality.id });
+  }
   if (detail.landkreis) return resolveScope(strapi, { landkreisId: detail.landkreis.id });
   return null;
 }
