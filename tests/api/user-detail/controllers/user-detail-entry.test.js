@@ -229,7 +229,7 @@ describe("user-detail controller - transferData() administration check", () => {
   });
 
   test("transferData compares derived municipality: same municipality via guest location is allowed", async () => {
-    stubUsers(detail("authenticated", { municipality: { id: 100 } }), guest(100));
+    stubUsers(guest(100), detail("authenticated", { municipality: { id: 100 } }));
     const ctx = transferCtx();
 
     await controller.transferData.call(controller, ctx);
@@ -239,8 +239,8 @@ describe("user-detail controller - transferData() administration check", () => {
 
   test("a guest's legacy stored municipality is ignored", async () => {
     stubUsers(
-      detail("authenticated", { municipality: { id: 100 } }),
-      detail("guest", { municipality: { id: 100 }, assignedLocation: { id: 2000, municipality: { id: 200 } } })
+      detail("guest", { municipality: { id: 100 }, assignedLocation: { id: 2000, municipality: { id: 200 } } }),
+      detail("authenticated", { municipality: { id: 100 } })
     );
     const ctx = transferCtx();
 

@@ -486,6 +486,7 @@ module.exports = createCoreController(
                 owner: { fields: ["username"] },
                 fundingGuideline: { fields: ["title"] },
                 municipality: { fields: ["title", "verwaltungssitz"] },
+                landkreis: { fields: ["title"] },
               },
             },
           },

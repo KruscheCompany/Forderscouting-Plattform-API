@@ -5,5 +5,10 @@ module.exports = {
       path: "/municipalities/simple",
       handler: "municipality.simpleFindMunicipalities",
     },
+    {
+      method: "GET",
+      path: "/municipalities/:id/owner-candidates",
+      handler: "municipality.ownerCandidates",
+    },
   ],
 };

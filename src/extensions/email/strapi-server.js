@@ -41,37 +41,47 @@ const restrictToAdmins = async (options) => {
   }, options);
 };
 
-module.exports = (plugin) => {
-  const originalSend = plugin.services.email.send;
+// Returns the options to send with, or null when nobody may receive the mail.
+const guardRecipients = async (options) => {
+  const appEnv = (process.env.APP_ENV || "").toLowerCase();
 
-  plugin.services.email.send = async (options) => {
-    const appEnv = (process.env.APP_ENV || "").toLowerCase();
+  if (appEnv === "prod") return options;
 
-    if (appEnv === "prod") {
-      return originalSend.call(plugin.services.email, options);
-    }
-
-    if (appEnv === "stage") {
-      const gated = await restrictToAdmins(options);
-      if (!hasAnyRecipient(gated)) {
-        strapi.log.info(
-          `[email] staging: skipped "${options.subject || "(no subject)"}" — no admin recipients among original list`
-        );
-        return NO_OP_RESPONSE;
-      }
-      return originalSend.call(plugin.services.email, gated);
-    }
-
-    // dev / local / unset / unrecognized APP_ENV -> fail closed, never mail real users
+  if (appEnv === "stage") {
+    const gated = await restrictToAdmins(options);
+    if (hasAnyRecipient(gated)) return gated;
     strapi.log.info(
-      `[email] ${appEnv || "unset APP_ENV"}: redirecting "${options.subject || "(no subject)"}" to ${DEV_SAFE_EMAIL}`
+      `[email] staging: skipped "${options.subject || "(no subject)"}" — no admin recipients among original list`
     );
-    return originalSend.call(plugin.services.email, {
-      ...options,
-      to: DEV_SAFE_EMAIL,
-      cc: undefined,
-      bcc: undefined,
-    });
+    return null;
+  }
+
+  // dev / local / unset / unrecognized APP_ENV -> fail closed, never mail real users
+  strapi.log.info(
+    `[email] ${appEnv || "unset APP_ENV"}: redirecting "${options.subject || "(no subject)"}" to ${DEV_SAFE_EMAIL}`
+  );
+  return { ...options, to: DEV_SAFE_EMAIL, cc: undefined, bcc: undefined };
+};
+
+module.exports = (plugin) => {
+  const createEmailService = plugin.services.email;
+
+  // The plugin exports a factory, not the service itself: a `send` set on it is
+  // never called. sendTemplatedEmail reaches the provider without going through
+  // send, so it needs the guard too.
+  plugin.services.email = (context) => {
+    const service = createEmailService(context);
+    return {
+      ...service,
+      async send(options) {
+        const guarded = await guardRecipients(options);
+        return guarded ? service.send(guarded) : NO_OP_RESPONSE;
+      },
+      async sendTemplatedEmail(options, template, data) {
+        const guarded = await guardRecipients(options);
+        return guarded ? service.sendTemplatedEmail(guarded, template, data) : NO_OP_RESPONSE;
+      },
+    };
   };
 
   return plugin;

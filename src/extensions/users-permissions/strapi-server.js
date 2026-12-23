@@ -83,16 +83,21 @@ module.exports = (plugin, env) => {
         populate: {
           municipality: { fields: ["title", "verwaltungssitz"] },
           landkreis: { fields: ["title"] },
-          assignedLocation: { fields: ["title"] },
+          assignedLocation: { fields: ["title"], populate: { municipality: { fields: ["id"] } } },
         },
       },
     },
   };
 
   // Outside the admin user management the FE only needs who someone is and
-  // where they belong (editor picker, transfer dialogs); email, role and
-  // activity stay with admins.
-  const publicUserFields = ({ id, username, user_detail }) => ({ id, username, user_detail: user_detail ?? null });
+  // where they belong (editor picker, transfer dialogs), plus whether they are
+  // a guest, who cannot receive data; email, role and activity stay with admins.
+  const publicUserFields = ({ id, username, role, user_detail }) => ({
+    id,
+    username,
+    isGuest: role?.type === ROLES.GUEST,
+    user_detail: user_detail ?? null,
+  });
   const userOutputFor = (caller) =>
     typeOfUser(caller) === ROLES.ADMIN ? sanitizeOutput : publicUserFields;
 

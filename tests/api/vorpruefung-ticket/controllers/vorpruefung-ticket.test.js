@@ -426,6 +426,8 @@ describe("vorpruefung-ticket controller - findByToken()", () => {
     // project populate must cover everything ProjectPrint.vue (reused on the
     // public review page for the PDF download) reads, not just the tabs.
     const projectPopulate = options.populate.project;
+    // A district-level project has no municipality; the page shows the Landkreis.
+    expect(projectPopulate.populate.landkreis).toEqual({ fields: ["title"] });
     expect(projectPopulate.fields).toEqual(
       expect.arrayContaining(["id", "title", "plannedStart", "plannedEnd"])
     );
