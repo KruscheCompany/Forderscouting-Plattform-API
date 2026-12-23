@@ -12,7 +12,7 @@ const mockFindMany = jest.fn();
 const mockControllers = {};
 const mockStrapi = {
   entityService: { findMany: mockFindMany },
-  db: { query: (uid) => ({ count: (...args) => mockCount(uid, ...args) }) },
+  db: { query: (uid) => ({ count: (...args) => mockCount(uid, ...args), findMany: async () => [] }) },
   controller: (uid) => mockControllers[uid],
 };
 
@@ -71,5 +71,31 @@ describe("user-detail controller - statsAndArchive()", () => {
 
     expect(ctx.forbidden).toHaveBeenCalled();
     expect(mockCount).not.toHaveBeenCalled();
+  });
+});
+
+describe("user-detail controller - marketingStats()", () => {
+  test("sums financial plans saved in German and in English", async () => {
+    const granted = (investmentTitle, fundingTitle) => ({
+      title: fundingTitle,
+      status: "grantNotice",
+      projectStatus: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      financialPlan: {
+        costAndFinance: [
+          { title: investmentTitle, value: "1.000,00" },
+          { title: fundingTitle, value: "600,00" },
+        ],
+      },
+    });
+    mockFindMany.mockReset().mockImplementation(async (uid) =>
+      uid === "api::project.project"
+        ? [granted("Gesamtinvestition", "Fördermittel"), granted("Total Investment", "Grants")]
+        : []
+    );
+
+    const { funding } = await controller.marketingStats(makeCtx("admin"));
+
+    expect(funding).toEqual({ totalInvestment: 2000, requestedFunding: 1200, securedFunding: 1200 });
   });
 });

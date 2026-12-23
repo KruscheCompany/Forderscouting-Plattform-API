@@ -13,6 +13,7 @@ const { ROLES, isAdmin, isMunicipalLeader } = require("../../../utils/roles");
  */
 
 const { isSubmitted, isApproved, funnelKey } = require("../../../utils/project-status");
+const { planSums } = require("../../../utils/financial-plan");
 const { createCoreController } = require("@strapi/strapi").factories;
 
 const titlesOf = (strapi, uid, ids) =>
@@ -605,20 +606,6 @@ module.exports = createCoreController(
         users: buildSeries(allUsers),
       };
 
-      const parseCostAndFinance = (project) => {
-        const sums = { gesamtinvestition: 0, foerdermittel: 0 };
-        const items = project.financialPlan && project.financialPlan.costAndFinance;
-        if (!items) return sums;
-        items.forEach((item) => {
-          if (!item.value) return;
-          const normalized = String(item.value).replace(/\./g, "").replace(",", ".");
-          const numValue = parseFloat(normalized) || 0;
-          if (item.title === "Gesamtinvestition") sums.gesamtinvestition += numValue;
-          else if (item.title === "Fördermittel") sums.foerdermittel += numValue;
-        });
-        return sums;
-      };
-
       let totalInvestment = 0;
       let requestedFunding = 0;
       let securedFunding = 0;
@@ -637,8 +624,8 @@ module.exports = createCoreController(
       const stories = [];
 
       activeProjects.forEach((project) => {
-        const { gesamtinvestition, foerdermittel } = parseCostAndFinance(project);
-        totalInvestment += gesamtinvestition;
+        const { investment, funding: foerdermittel } = planSums(project.financialPlan);
+        totalInvestment += investment;
         if (isSubmitted(project)) requestedFunding += foerdermittel;
         if (isApproved(project)) securedFunding += foerdermittel;
 

@@ -257,6 +257,26 @@ describe("projectDashboardStat", () => {
     expect(result).toEqual({ forbidden: true, msg: expect.stringContaining("Keine Gemeinde zugewiesen") });
     expect(mockProjectFindMany).not.toHaveBeenCalled();
   });
+
+  test("sums financial plans saved in German and in English", async () => {
+    const titled = (...titles) => ({
+      status: null,
+      financialPlan: { costAndFinance: titles.map((title) => ({ title, value: "1.000,50" })) },
+    });
+    mockProjectFindMany.mockResolvedValue([
+      titled("Gesamtinvestition", "Fördermittel", "Eigenmittel", "Drittmittel"),
+      titled("Total Investment", "Grants", "Own Funds", "Third Party Funds"),
+    ]);
+
+    const { financialSums } = await projectController.projectDashboardStat(makeCtx({ userId: 5, role: "leader" }));
+
+    expect(financialSums).toEqual({
+      gesamtinvestition: "2.001,00",
+      foerdermittel: "2.001,00",
+      Eigenmittel: "2.001,00",
+      Drittmittel: "2.001,00",
+    });
+  });
 });
 
 describe("findArchived", () => {

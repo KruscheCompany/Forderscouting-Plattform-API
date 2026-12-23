@@ -12,6 +12,16 @@ module.exports = {
     },
     {
       method: "GET",
+      path: "/project/region-dashboard",
+      handler: "project.regionDashboard",
+    },
+    {
+      method: "GET",
+      path: "/project/region-dashboard/categories",
+      handler: "project.regionDashboardCategories",
+    },
+    {
+      method: "GET",
       path: "/application/process",
       handler: "project.getApplicationProcess",
     },
