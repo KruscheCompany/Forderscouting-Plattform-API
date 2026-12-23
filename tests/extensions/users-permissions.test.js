@@ -411,11 +411,21 @@ describe("user.find / user.findOne personal data", () => {
       await controller.find(ctx);
 
       expect(ctx.body).toEqual([
-        { id: 1, username: "a", user_detail: { fullName: "A", municipality: { id: 1, title: "Alpha" } } },
-        { id: 2, username: "b", user_detail: null },
+        { id: 1, username: "a", isGuest: false, user_detail: { fullName: "A", municipality: { id: 1, title: "Alpha" } } },
+        { id: 2, username: "b", isGuest: false, user_detail: null },
       ]);
     }
   );
+
+  it("marks guests for non-admins without revealing any other role", async () => {
+    const guest = { id: 3, username: "g", email: "g@example.de", role: { type: "guest" }, user_detail: null };
+    const controller = loadPlugin(makeFakeStrapi({ users: [guest] }));
+    const ctx = makeCtx({}, "leader");
+
+    await controller.find(ctx);
+
+    expect(ctx.body).toEqual([{ id: 3, username: "g", isGuest: true, user_detail: null }]);
+  });
 
   it("a guest gets no user list", async () => {
     const controller = loadPlugin(makeFakeStrapi({ users: users() }));
@@ -442,7 +452,7 @@ describe("user.find / user.findOne personal data", () => {
 
     await controller.findOne(ctx);
 
-    expect(ctx.body).toEqual({ id: 1, username: "a", user_detail: { fullName: "A", municipality: { id: 1, title: "Alpha" } } });
+    expect(ctx.body).toEqual({ id: 1, username: "a", isGuest: false, user_detail: { fullName: "A", municipality: { id: 1, title: "Alpha" } } });
   });
 
   it("findOne gives an admin the full user without secrets", async () => {

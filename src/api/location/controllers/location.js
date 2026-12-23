@@ -1,5 +1,8 @@
 const { t } = require("../../../utils/i18n");
 const { resolveUserScope } = require("../../../utils/scope-resolver");
+const { parseRelationId } = require("../../../utils/relation-id");
+const { ROLES } = require("../../../utils/roles");
+const { parseIds } = require("../../../utils/dashboard-filters");
 'use strict';
 
 /**
@@ -8,7 +11,41 @@ const { resolveUserScope } = require("../../../utils/scope-resolver");
 
 const { createCoreController } = require('@strapi/strapi').factories;
 
+async function existingMunicipalityId(strapi, value) {
+  const { id } = parseRelationId(value);
+  if (id === null) return null;
+  const municipality = await strapi.entityService.findOne('api::municipality.municipality', id, { fields: ['id'] });
+  return municipality ? id : null;
+}
+
 module.exports = createCoreController('api::location.location', ({ strapi }) => ({
+  // A guest's municipality is derived from their Ort, so an Ort must never be
+  // saved without one.
+  async create(ctx) {
+    const data = ctx.request.body?.data;
+    const municipality = await existingMunicipalityId(strapi, data?.municipality);
+    if (municipality === null) return ctx.badRequest(t(ctx, "Bitte wählen Sie eine Verwaltung aus"));
+    data.municipality = municipality;
+    return super.create(ctx);
+  },
+  async update(ctx) {
+    const data = ctx.request.body?.data;
+    if (data?.municipality !== undefined) {
+      const municipality = await existingMunicipalityId(strapi, data.municipality);
+      if (municipality === null) return ctx.badRequest(t(ctx, "Bitte wählen Sie eine Verwaltung aus"));
+      data.municipality = municipality;
+    }
+    return super.update(ctx);
+  },
+  // A guest's access hangs on their Ort. For every other role it is an optional
+  // profile field that an admin cannot change, so it does not block.
+  async delete(ctx) {
+    const guests = await strapi.db.query('api::user-detail.user-detail').count({
+      where: { assignedLocation: { id: ctx.params.id }, user: { role: { type: ROLES.GUEST } } },
+    });
+    if (guests > 0) return ctx.forbidden(t(ctx, "locationDeleteHasGuests"));
+    return super.delete(ctx);
+  },
   async find(ctx) {
       const entities = await strapi.entityService.findMany(
         "api::location.location",
@@ -42,29 +79,16 @@ module.exports = createCoreController('api::location.location', ({ strapi }) => 
     //    a. If municipalityId is provided (can be comma-separated for multiple), filter by those municipalities
     //    b. Otherwise, return all locations (no filter)
     if (!isAdmin) {
-      // Non-admin users always get filtered by their municipality/landkreis scope
+      // Non-admin users always get filtered by their municipality/landkreis scope;
+      // municipalityId can only narrow it, never widen it.
       filters.filters = {
         id: { $in: userLocationIds },
       };
-    } else if (municipalityId) {
-      // Admin with specified municipalityId(s)
-      if (municipalityId.includes(',')) {
-        // Multiple municipality IDs provided as comma-separated values
-        const municipalityIds = municipalityId.split(',').filter(Boolean);
-
-        filters.filters = {
-          municipality: {
-            id: {
-              $in: municipalityIds
-            }
-          }
-        };
-      } else {
-        // Single municipality ID
-        filters.filters = {
-          municipality: municipalityId,
-        };
+      if (municipalityId) {
+        filters.filters.municipality = { id: { $in: parseIds(municipalityId) } };
       }
+    } else if (municipalityId) {
+      filters.filters = { municipality: { id: { $in: parseIds(municipalityId) } } };
     }
     // If admin without municipalityId, no filter is applied - returning all locations
 

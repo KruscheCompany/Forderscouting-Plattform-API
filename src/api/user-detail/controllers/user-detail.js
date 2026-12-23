@@ -141,26 +141,29 @@ module.exports = createCoreController(
         ctx.request != undefined && ctx.request.query.hasOwnProperty("fromId")
           ? ctx.request.query.fromId
           : ctx.state.user.id;
+      // Only admins move someone else's data (user management); everyone else
+      // only their own, whatever fromId the request carries.
+      if (ctx.state.user.role.type !== "admin" && String(fromId) !== String(ctx.state.user.id)) {
+        return ctx.forbidden(t(ctx, "Sie können nur Ihre eigenen Daten übertragen"));
+      }
+      if (String(fromId) === String(ctx.params.id)) {
+        return ctx.badRequest(t(ctx, "dataTransferInvalidTarget"));
+      }
       const toUser = await this.checkUserAvailable(ctx.params.id);
       const fromUser = await this.checkUserAvailable(fromId);
-      if (
-        toUser &&
-        fromUser &&
-        !sameAdministration(this._detailOf(fromUser), this._detailOf(toUser))
-      ) {
+      if (!toUser || !fromUser) {
+        return ctx.notFound(t(ctx, "dataTransferInvalidTarget"));
+      }
+      // Guests only read, so they must not become owners.
+      if (toUser.role?.type === "guest") {
+        return ctx.forbidden(t(ctx, "dataTransferToGuest"));
+      }
+      if (!sameAdministration(this._detailOf(fromUser), this._detailOf(toUser))) {
         return ctx.forbidden(t(ctx, "Sie können keine Daten an eine andere Verwaltung als Ihre eigene übertragen"));
       }
-      if (
-        ctx.state.user.role.type == "admin" ||
-        ctx.state.user.id != ctx.params.id ||
-        toUser != null
-      ) {
-        const dataAndCount = await this.countAndGetTransferableData(ctx); // for owner transfer
-        await this.transferDataToUser(ctx, dataAndCount, fromId);
-        return dataAndCount;
-      } else {
-        return ctx.forbidden(t(ctx, "dataTransferInvalidTarget"));
-      }
+      const dataAndCount = await this.countAndGetTransferableData(ctx);
+      await this.transferDataToUser(ctx, dataAndCount, fromId);
+      return dataAndCount;
     },
     async countAndGetTransferableData(ctx) {
       const fromId =
@@ -513,7 +516,7 @@ module.exports = createCoreController(
           .controller("api::project.project")
           .countArchived(),
         users: await strapi.db.query("plugin::users-permissions.user").count(),
-        watchlists: await strapi.controller("api::watchlist.watchlist").count(),
+        watchlists: await strapi.db.query("api::watchlist.watchlist").count(),
         municipalities: await strapi
           .controller("api::municipality.municipality")
           .count(),
@@ -1153,28 +1156,27 @@ module.exports = createCoreController(
       if (!["funding", "project"].includes(type))
         return ctx.badRequest(t(ctx, "invalidType"));
 
+      const isAdmin = ctx.state.user.role.type === "admin";
       const document = await strapi.db.query(`api::${type}.${type}`).findOne({
         select: ["id"],
-        where: {
-          $and: [
-            { id },
-            {
-              owner: { id: ctx.state.user.id },
-            },
-          ],
-        },
+        where: isAdmin ? { id } : { $and: [{ id }, { owner: { id: ctx.state.user.id } }] },
       });
 
-      const newOwner = await strapi.entityService.findOne(
-        "plugin::users-permissions.user",
-        newOwnerId,
-        {
-          fields: ["id"],
-        }
-      );
+      const newOwner = await this.checkUserAvailable(newOwnerId);
 
       if (document == null || newOwner == null)
         return ctx.notFound(t(ctx, "Projekt oder neuer Besitzer nicht gefunden"));
+
+      if (newOwner.role?.type === "guest") {
+        return ctx.forbidden(t(ctx, "dataTransferToGuest"));
+      }
+
+      if (!isAdmin) {
+        const owner = await this.checkUserAvailable(ctx.state.user.id);
+        if (!owner || !sameAdministration(this._detailOf(owner), this._detailOf(newOwner))) {
+          return ctx.forbidden(t(ctx, "Sie können keine Daten an eine andere Verwaltung als Ihre eigene übertragen"));
+        }
+      }
 
       return await strapi.entityService.update(`api::${type}.${type}`, id, {
         data: {

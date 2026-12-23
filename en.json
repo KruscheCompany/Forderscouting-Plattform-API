@@ -1409,7 +1409,15 @@
     "applicationProcess": "Arbeitsphase",
     "locations": "Municipalities",
     "unarchive": "Restore from archive",
-    "archive": "Archive"
+    "archive": "Archive",
+    "landkreisFilter": "District",
+    "levelFilter": "District / Administration",
+    "levelGroupLandkreis": "District",
+    "levelGroupMunicipalities": "Administrations",
+    "districtProjects": "District projects",
+    "selectLevelPrompt": "Please choose a district or an administration",
+    "readOnlyList": "View only",
+    "readOnlyListHint": "This priority list is maintained by another office. You can view it but not change it."
   },
   "projectIdea": "Antragswege",
   "Request to duplicate a document made by | ": "Antrag auf Vervielfältigung eines Dokuments, gestellt von |",
@@ -1665,6 +1673,7 @@
   "projectCreateNoMunicipalityUsers": "This administration has no users yet. A project can only be created once it has users.",
   "Ein Projekt kann nicht gleichzeitig einer Verwaltung und einem Landkreis zugeordnet werden": "A project cannot belong to an administration and a district at the same time",
   "Der gewählte Ort liegt nicht in Ihrem Landkreis": "The selected location is not part of your district",
+  "Bitte wählen Sie eine Verwaltung aus": "Please select an administration",
   "Bitte wählen Sie eine*n Benutzer*in dieser Verwaltung aus": "Please select a user of this administration",
   "Ihrem Konto ist keine Verwaltung zugewiesen": "Your account is not assigned to an administration",
   "Ihrem Konto ist kein Landkreis zugewiesen": "Your account is not assigned to a district",
@@ -1781,6 +1790,7 @@
     "": "You cannot delete an account other than your own."
   },
   "Sie können keine Daten an eine andere Verwaltung als Ihre eigene übertragen": "You cannot transfer data to an administration other than your own",
+  "Sie können nur Ihre eigenen Daten übertragen": "You can only transfer your own data",
   "Sie können keine Daten an sich selbst übertragen": {
     " Und/oder der Benutzer, zu dem Sie übertragen, existiert nicht": {
       "": "You cannot transfer data to yourself. And/or the user you're transferring to does not exist."
@@ -1981,6 +1991,8 @@
   "landkreisDeleteHasUsers": "Cannot delete. There are users linked to this district.",
   "locationsNoMunicipalityAssigned": "You are not authorized to access these locations. No municipality assigned.",
   "maintenanceModeAdminOnly": "Only administrators can change the maintenance mode.",
+  "locationDeleteHasGuests": "Cannot delete. Guests are still assigned to this location. Please assign them to another location first.",
+  "municipalityDeleteHasLocations": "Cannot delete. This administration still has locations. Please delete them first or assign them to another administration.",
   "municipalityDeleteHasUsers": "Cannot delete. There are users linked to this municipality.",
   "prioritizedProjectMissingProject": "Project ID is missing.",
   "prioritizedProjectAlreadyPrioritized": "This project idea is already prioritised.",
@@ -2005,6 +2017,7 @@
   "systemRibbonWithdrawAdminOnly": "Only administrators can withdraw a system notice.",
   "userDetailCreateForbidden": "You cannot create an entry for this user.",
   "userDetailUpdateForbidden": "You can't update this entry for this user.",
+  "dataTransferToGuest": "You cannot transfer data to guests.",
   "dataTransferInvalidTarget": "You cannot transfer data to yourself, and/or the user you are transferring to does not exist.",
   "statisticsAdminOnly": "Only administrators can view statistics.",
   "invalidType": "Invalid type.",
@@ -2033,5 +2046,9 @@
   "userDeleteHasData": "Data is linked to this account. Transfer this data first.",
   "invalidRequestData": "The request does not contain valid data.",
   "projectStatusNeedsApplicationStatus": "A project status can only be selected once an application status has been set.",
-  "projectDuplicateUnavailable": "The project idea can no longer be duplicated. It is archived or no longer available."
+  "projectDuplicateUnavailable": "The project idea can no longer be duplicated. It is archived or no longer available.",
+  "projectCreate": {
+    "owner": "Project lead",
+    "districtProject": "District project"
+  }
 }

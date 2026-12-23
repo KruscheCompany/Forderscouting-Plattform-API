@@ -1,7 +1,9 @@
 "use strict";
 
 const { t } = require("../../../utils/i18n");
-const { projectScopeClause } = require("../../../utils/scope-resolver");
+const { projectScopeClause, resolveScope } = require("../../../utils/scope-resolver");
+const { municipalOwnerIds, loadOwnAnchor } = require("../../../utils/project-create-target");
+const { isAdmin, isDistrictRole } = require("../../../utils/roles");
 /**
  *  municipality controller
  */
@@ -131,32 +133,44 @@ module.exports = createCoreController(
       });
       return entries;
     },
+    // Who a district role (or an admin) may make owner of a new project of
+    // this municipality; the same rule project.create applies.
+    async ownerCandidates(ctx) {
+      const user = ctx.state.user;
+      const municipalityId = Number(ctx.params.id);
+      if (!Number.isInteger(municipalityId) || municipalityId <= 0 || (!isAdmin(user) && !isDistrictRole(user))) {
+        return ctx.forbidden(t(ctx, "Sie sind nicht berechtigt, diese Aktion durchzuführen"));
+      }
+      if (!isAdmin(user)) {
+        const { landkreisId } = await loadOwnAnchor(strapi, user.id);
+        const scope = landkreisId ? await resolveScope(strapi, { landkreisId }) : null;
+        if (!scope?.municipalityIds.includes(municipalityId)) {
+          return ctx.forbidden(t(ctx, "Diese Verwaltung gehört nicht zu Ihrem Landkreis"));
+        }
+      }
+      const ids = await municipalOwnerIds(strapi, municipalityId);
+      if (ids.length === 0) return [];
+      const users = await strapi.entityService.findMany("plugin::users-permissions.user", {
+        filters: { id: { $in: ids } },
+        fields: ["id"],
+        populate: { user_detail: { fields: ["fullName"] } },
+      });
+      return users
+        .map((u) => ({ id: u.id, fullName: u.user_detail?.fullName ?? null }))
+        .sort((a, b) => (a.fullName ?? "").localeCompare(b.fullName ?? "", "de"));
+    },
     /**
      * Simple find method that returns only id and title,
      * @param {object} ctx - Strapi request context
      */
     async simpleFindMunicipalities(ctx) {
       try {
-        // Get basic sorting options from query
-        const sort = ctx.query._sort || 'title:asc';
-
-        // Set up the filter object
-        var filterObj = {
+        // Never pass the caller's filters or sort on: through relations they reach
+        // private user fields such as the password reset token.
+        return await strapi.entityService.findMany("api::municipality.municipality", {
           fields: ["id", "title"],
-          sort: sort,
-        };
-
-        // If there are any specific filters in the query, apply them
-        if (ctx.query.filters) {
-          filterObj.filters = ctx.query.filters;
-        }
-
-        const entries = await strapi.entityService.findMany(
-          "api::municipality.municipality",
-          filterObj
-        );
-
-        return entries;
+          sort: "title:asc",
+        });
       } catch (error) {
         strapi.log.error(error);
         ctx.throw(500, t(ctx, "internalError"));
@@ -181,12 +195,15 @@ module.exports = createCoreController(
             id,
           },
           fields: ["title"],
-          populate: { user_details: true },
+          populate: { user_details: true, locations: { fields: ["id"] } },
         }
       );
       if (entries.length == 0) return ctx.badRequest(t(ctx, "Keine Gemeinde gefunden"));
       else if (entries[0].user_details.length > 0)
         return ctx.forbidden(t(ctx, "municipalityDeleteHasUsers"));
+      // Guests are linked through their Ort only, so they are not in user_details.
+      else if (entries[0].locations.length > 0)
+        return ctx.forbidden(t(ctx, "municipalityDeleteHasLocations"));
       else return super.delete(ctx);
     },
     async count() {

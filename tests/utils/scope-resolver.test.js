@@ -282,6 +282,29 @@ describe("user scope", () => {
     expect(await resolveUserScope(strapi, 5)).toBeNull();
   });
 
+  test.each(["landkreis_leader", "landkreis_user"])(
+    "%s is anchored to the landkreis, even with a stale municipality and Ort",
+    async (roleType) => {
+      const strapi = strapiFor({
+        9: {
+          roleType,
+          landkreis: { id: 10 },
+          municipality: { id: 200 },
+          assignedLocation: { id: 2000, municipality: { id: 200 } },
+        },
+      });
+      const scope = await resolveUserScope(strapi, 9);
+      expect(scope.landkreisIds).toEqual([10]);
+      expect([...scope.municipalityIds].sort()).toEqual([100, 300]);
+      expect([...scope.locationIds].sort()).toEqual([1000, 3000]);
+    }
+  );
+
+  test("a district role without a landkreis has no scope, even with a stale municipality", async () => {
+    const strapi = strapiFor({ 9: { roleType: "landkreis_user", municipality: { id: 200 } } });
+    expect(await resolveUserScope(strapi, 9)).toBeNull();
+  });
+
   test("a stored federal state is not an anchor", async () => {
     const strapi = strapiFor({ 6: { federalState: { id: 2 }, roleType: "authenticated" } });
     expect(await resolveUserScope(strapi, 6)).toBeNull();

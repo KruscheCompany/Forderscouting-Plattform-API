@@ -215,7 +215,7 @@ module.exports = createCoreController("api::funding.funding", ({ strapi }) => ({
             populate: {
               user_detail: {
                 fields: ["fullName"],
-                populate: { municipality: { fields: ["title"] } },
+                populate: { municipality: { fields: ["title"] }, landkreis: { fields: ["title"] } },
               },
             },
           },
