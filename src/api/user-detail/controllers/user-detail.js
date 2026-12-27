@@ -109,6 +109,13 @@ module.exports = createCoreController(
         return ctx.forbidden(t(ctx, "userDetailCreateForbidden"));
       }
     },
+    async findOne(ctx) {
+      if (ctx.state.user.role?.type !== "admin") {
+        const [own] = await this.getEntry(ctx, false);
+        if (!own || String(ctx.params.id) !== String(own.id)) return ctx.notFound();
+      }
+      return super.findOne(ctx);
+    },
     async update(ctx) {
       var hasEntry = await this.getEntry(ctx, false);
       if (hasEntry.length > 0 && String(ctx.params.id) === String(hasEntry[0].id)) {
