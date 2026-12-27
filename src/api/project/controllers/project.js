@@ -274,7 +274,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
 
     var entry = await strapi.entityService.findMany("api::project.project", {
       populate: {
-        owner: { fields: ["username"], populate: { user_detail: "*" } },
+        owner: { fields: ["username"], populate: { user_detail: { fields: ["id"] } } },
         editors: { fields: ["username"] },
         readers: { fields: ["username"] },
         categories: { fields: ["title"] },

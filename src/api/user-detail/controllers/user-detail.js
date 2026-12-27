@@ -1035,6 +1035,7 @@ module.exports = createCoreController(
           fields: ["username"],
           populate: {
             user_detail: {
+              fields: ["fullName"],
               populate: {
                 municipality: { fields: ["id"] },
                 landkreis: { fields: ["id"] }
