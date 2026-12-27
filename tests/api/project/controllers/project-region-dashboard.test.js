@@ -6,7 +6,7 @@ const mockPriorityFindMany = jest.fn();
 const USER_DETAILS = {
   5: { id: 50, municipality: { id: 10 } },
   9: { id: 90, landkreis: { id: 3 } },
-  12: { id: 120, location: "Musterdorf", assignedLocation: { id: 7, municipality: { id: 10 } } },
+  12: { id: 120, location: "Musterdorf", assignedLocation: { id: 7, title: "Musterdorf", municipality: { id: 10 } } },
   14: { id: 140 },
 };
 
