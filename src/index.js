@@ -3,6 +3,7 @@
 const { initSocket } = require('./utils/socket');
 const { backfillVorpruefungLiveKeys } = require('./utils/vorpruefung-live-key-backfill');
 const { backfillProjectVisibility } = require('./utils/project-visibility-backfill');
+const { guardIdeaFiles } = require('./api/guest-idea/file-guard');
 const { seedFundingSources } = require('./utils/funding-sources');
 
 module.exports = {
@@ -34,6 +35,7 @@ module.exports = {
    */
   async bootstrap({ strapi }) {
     initSocket(strapi);
+    guardIdeaFiles(strapi);
     await backfillVorpruefungLiveKeys(strapi);
     await backfillProjectVisibility(strapi);
     try {

@@ -35,6 +35,10 @@
     "fundingSuggestion": {
       "type": "boolean",
       "default": true
+    },
+    "guestIdea": {
+      "type": "boolean",
+      "default": true
     }
   }
 }

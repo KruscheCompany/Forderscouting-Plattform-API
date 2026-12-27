@@ -1,0 +1,64 @@
+{
+  "kind": "collectionType",
+  "collectionName": "guest_idea_messages",
+  "info": {
+    "singularName": "guest-idea-message",
+    "pluralName": "guest-idea-messages",
+    "displayName": "guestIdeaMessage",
+    "description": ""
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "kind": {
+      "type": "enumeration",
+      "enum": [
+        "decision",
+        "reply",
+        "edited"
+      ],
+      "required": true
+    },
+    "decision": {
+      "type": "enumeration",
+      "enum": [
+        "accepted",
+        "rejected",
+        "meeting"
+      ]
+    },
+    "text": {
+      "type": "text"
+    },
+    "wantsPhoneCall": {
+      "type": "boolean",
+      "default": false
+    },
+    "wantsOnsiteMeeting": {
+      "type": "boolean",
+      "default": false
+    },
+    "suggestedDates": {
+      "type": "json"
+    },
+    "fromGuest": {
+      "type": "boolean",
+      "default": false
+    },
+    "authorName": {
+      "type": "string"
+    },
+    "idea": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::guest-idea.guest-idea"
+    },
+    "author": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    }
+  }
+}

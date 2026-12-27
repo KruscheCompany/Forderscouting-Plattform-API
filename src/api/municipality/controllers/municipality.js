@@ -25,6 +25,7 @@ module.exports = createCoreController(
           "personnelContactEmail",
           "personnelContactFirstName",
           "personnelContactLastName",
+          "guestIdeasEnabled",
         ],
         populate: {
           projects: {

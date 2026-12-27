@@ -800,3 +800,20 @@ describe("user.create body hardening (PAV-218 review)", () => {
     expect(strapi.store.registerBodies).toHaveLength(0);
   });
 });
+
+describe("deleting an account", () => {
+  test("ideas, their messages and files belong to the municipality and are not touched", async () => {
+    const touched = [];
+    const deletable = (uid) => ({ delete: async () => touched.push(uid) });
+    global.strapi = {
+      query: deletable,
+      controller: () => ({ countAndGetTransferableData: async () => ({ project: [], funding: [] }) }),
+    };
+    const plugin = extend({ controllers: { user: {}, auth: {} }, routes: { "content-api": { routes: [] } }, services: {} });
+    await plugin.controllers.user.destroy({
+      state: { user: { id: 5, role: { type: "guest" } } },
+      request: { params: { id: 5 }, headers: {} },
+    });
+    expect(touched).toEqual([DETAIL, "api::request.request", "api::watchlist.watchlist", USER]);
+  });
+});

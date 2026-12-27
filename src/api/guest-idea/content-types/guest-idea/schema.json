@@ -1,0 +1,113 @@
+{
+  "kind": "collectionType",
+  "collectionName": "guest_ideas",
+  "info": {
+    "singularName": "guest-idea",
+    "pluralName": "guest-ideas",
+    "displayName": "guestIdea",
+    "description": ""
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "title": {
+      "type": "text",
+      "required": true
+    },
+    "startingCondition": {
+      "type": "text",
+      "required": true
+    },
+    "goals": {
+      "type": "text",
+      "required": true
+    },
+    "content": {
+      "type": "text",
+      "required": true
+    },
+    "valuesAndBenefits": {
+      "type": "text",
+      "required": true
+    },
+    "timeline": {
+      "type": "text"
+    },
+    "uploadDescription": {
+      "type": "text"
+    },
+    "financialPlan": {
+      "type": "component",
+      "repeatable": false,
+      "component": "project.financial-plan"
+    },
+    "links": {
+      "type": "component",
+      "repeatable": true,
+      "component": "project.links"
+    },
+    "media": {
+      "type": "media",
+      "multiple": true,
+      "required": false,
+      "allowedTypes": [
+        "images"
+      ]
+    },
+    "files": {
+      "type": "media",
+      "multiple": true,
+      "required": false,
+      "allowedTypes": [
+        "files"
+      ]
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": [
+        "open",
+        "accepted",
+        "rejected",
+        "meeting"
+      ],
+      "default": "open",
+      "required": true
+    },
+    "contentVersion": {
+      "type": "integer",
+      "default": 1,
+      "required": true
+    },
+    "unreadForMunicipality": {
+      "type": "boolean",
+      "default": false
+    },
+    "unreadForGuest": {
+      "type": "boolean",
+      "default": false
+    },
+    "lastActivityAt": {
+      "type": "datetime"
+    },
+    "ownerName": {
+      "type": "string"
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "municipality": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::municipality.municipality"
+    },
+    "location": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::location.location"
+    }
+  }
+}
