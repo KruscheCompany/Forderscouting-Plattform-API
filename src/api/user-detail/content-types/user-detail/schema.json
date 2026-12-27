@@ -23,7 +23,8 @@
       "inversedBy": "user_detail"
     },
     "phone": {
-      "type": "string"
+      "type": "string",
+      "private": true
     },
     "location": {
       "type": "string"
@@ -31,7 +32,8 @@
     "notifications": {
       "type": "component",
       "repeatable": false,
-      "component": "user.app-notifications"
+      "component": "user.app-notifications",
+      "private": true
     },
     "contactPrivacy": {
       "type": "boolean",
@@ -70,10 +72,12 @@
       "inversedBy": "user_details"
     },
     "postalCode": {
-      "type": "string"
+      "type": "string",
+      "private": true
     },
     "streetNo": {
-      "type": "string"
+      "type": "string",
+      "private": true
     },
     "categories": {
       "type": "relation",
@@ -81,19 +85,24 @@
       "target": "api::category.category"
     },
     "consent": {
-      "type": "json"
+      "type": "json",
+      "private": true
     },
     "lastSeenNotificationsAt": {
-      "type": "datetime"
+      "type": "datetime",
+      "private": true
     },
     "hiddenDashboardBlocks": {
-      "type": "json"
+      "type": "json",
+      "private": true
     },
     "mapSettings": {
-      "type": "json"
+      "type": "json",
+      "private": true
     },
     "preferences": {
-      "type": "json"
+      "type": "json",
+      "private": true
     }
   }
 }

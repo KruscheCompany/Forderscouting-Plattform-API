@@ -3,6 +3,7 @@
 const mockFindMany = jest.fn();
 const mockFindOne = jest.fn();
 const mockSuperUpdate = jest.fn();
+const mockSuperFindOne = jest.fn();
 const mockResolveUserScope = jest.fn();
 
 jest.mock("@strapi/strapi", () => ({
@@ -11,7 +12,7 @@ jest.mock("@strapi/strapi", () => ({
       const controller = cfgFn({
         strapi: { entityService: { findMany: mockFindMany, findOne: mockFindOne } },
       });
-      Object.setPrototypeOf(controller, { update: mockSuperUpdate });
+      Object.setPrototypeOf(controller, { update: mockSuperUpdate, findOne: mockSuperFindOne });
       return controller;
     },
   },
@@ -45,6 +46,7 @@ beforeEach(() => {
   mockFindMany.mockReset();
   mockFindOne.mockReset();
   mockSuperUpdate.mockReset();
+  mockSuperFindOne.mockReset();
   mockResolveUserScope.mockReset();
 });
 
@@ -274,5 +276,31 @@ describe("user-detail controller - transferData() administration check", () => {
     await controller.transferData.call(controller, ctx);
 
     expect(ctx.forbidden).toHaveBeenCalled();
+  });
+});
+
+describe("user-detail controller - who may read a profile", () => {
+  const read = async (role, ownId) => {
+    const ctx = { ...makeCtx({ role }), notFound: jest.fn(() => "not found") };
+    mockFindMany.mockResolvedValue(ownId ? [{ id: ownId }] : []);
+    mockSuperFindOne.mockResolvedValue("profile");
+    return controller.findOne(ctx);
+  };
+
+  test.each([
+    ["guest", 5, "profile"],
+    ["guest", 6, "not found"],
+    ["leader", 6, "not found"],
+    ["landkreis_leader", null, "not found"],
+    ["admin", 6, "profile"],
+  ])("a %s with profile %s asking for profile 5 gets: %s", async (role, ownId, expected) => {
+    expect(await read(role, ownId)).toBe(expected);
+  });
+
+  test("standard endpoints never return contact data and settings", () => {
+    const { attributes } = require("../../../../src/api/user-detail/content-types/user-detail/schema.json");
+    ["phone", "postalCode", "streetNo", "notifications", "consent", "hiddenDashboardBlocks", "mapSettings", "preferences"].forEach(
+      (field) => expect([field, attributes[field].private]).toEqual([field, true])
+    );
   });
 });
