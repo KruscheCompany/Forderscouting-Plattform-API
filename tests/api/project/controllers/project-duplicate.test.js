@@ -153,6 +153,56 @@ describe("duplicateProject - municipality of the copy", () => {
   });
 });
 
+describe("duplicateProject - what a copy starts with", () => {
+  const approved = (overrides) => {
+    const payload = makePayload(overrides);
+    Object.assign(payload.project, {
+      status: "grantNotice",
+      projectStatus: "completed",
+      sentToFundingAt: "2026-01-01",
+      grantNoticeAt: "2026-02-01",
+      location: { id: 7, title: "Haselund" },
+      info: { location: "Haselund", phone: "1" },
+      applicationProcessSteps: [{ name: "a", status: "done" }],
+      financialPlan: { description: "plan" },
+    });
+    return payload;
+  };
+
+  test("no application outcome, but the plan and nested status values stay", async () => {
+    await projectController.duplicateProject(ctx, approved({ detail: { municipality: { id: 100 } } }));
+
+    ["status", "projectStatus", "sentToFundingAt", "grantNoticeAt"].forEach((field) =>
+      expect(createdData()).not.toHaveProperty(field)
+    );
+    expect(createdData().financialPlan).toEqual({ description: "plan" });
+    expect(createdData().applicationProcessSteps).toEqual([{ name: "a", status: "done" }]);
+  });
+
+  test("a copy in the same municipality keeps the link to its village", async () => {
+    await projectController.duplicateProject(ctx, approved({ detail: { municipality: { id: 100 } } }));
+
+    expect(createdData().location).toBe(7);
+    expect(createdData().info.location).toBe("Haselund");
+  });
+
+  test("an admin's copy keeps the village", async () => {
+    await projectController.duplicateProject(ctx, approved({ roleType: "admin", detail: {} }));
+
+    expect(createdData().location).toBe(7);
+  });
+
+  test.each([
+    ["another municipality", { detail: { municipality: { id: 50 } } }],
+    ["a landkreis", { roleType: "landkreis_user", detail: {} }],
+  ])("a copy that moves to %s has no village", async (_, overrides) => {
+    await projectController.duplicateProject(ctx, approved(overrides));
+
+    expect(createdData()).not.toHaveProperty("location");
+    expect(createdData().info).toEqual({ phone: "1" });
+  });
+});
+
 describe("duplicateProjectDirectly - through the scoped findOne", () => {
   const makeCtx = (role, userId = 1) => ({
     params: { id: 8 },

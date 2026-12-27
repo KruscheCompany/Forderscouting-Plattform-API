@@ -165,6 +165,10 @@ const REMOVED_VISIBILITY = "only for me";
 const isProjectRecord = (value) =>
   Boolean(value) && typeof value === "object" && value.id !== null && value.id !== undefined;
 
+// A copy is a new project idea: the original's application and its outcome
+// must not count a second time.
+const COPY_STARTS_WITHOUT = ["status", "projectStatus", "sentToFundingAt", "grantNoticeAt"];
+
 module.exports = createCoreController("api::project.project", ({ strapi }) => ({
   async find(ctx) {
     const userId = ctx.state.user.id;
@@ -784,6 +788,11 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
   async duplicateProject(ctx, payload) {
     var project = payload.project;
     var projectID = payload.project.id;
+    const original = {
+      municipalityId: project.municipality?.id ?? null,
+      landkreisId: project.landkreis?.id ?? null,
+      locationId: project.location?.id ?? null,
+    };
     project.title =
       `[Duplikat][${payload.user.user_detail.fullName}] ` + project.title;
     project.published = false;
@@ -842,6 +851,14 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       project.municipality = null;
       project.landkreis = districtLandkreisId;
     }
+    // Set here and not in `keys`, which also reach into nested objects.
+    COPY_STARTS_WITHOUT.forEach((field) => delete project[field]);
+    const staysInPlace =
+      (project.municipality ?? null) === original.municipalityId &&
+      (project.landkreis ?? null) === original.landkreisId;
+    if (staysInPlace && original.locationId) project.location = original.locationId;
+    else delete project.location;
+    if (!staysInPlace) delete project.info?.location;
     return await strapi.entityService.create("api::project.project", {
       data: project,
     });
