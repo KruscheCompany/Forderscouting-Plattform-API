@@ -230,6 +230,12 @@ describe("duplicateProjectDirectly - through the scoped findOne", () => {
     expect(mockFindMany.mock.calls[0][1].populate.landkreis).toEqual({ fields: ["id", "title"] });
   });
 
+  test("findOne does not hand out the owner's profile", async () => {
+    await projectController.findOne(makeCtx("admin"));
+
+    expect(mockFindMany.mock.calls[0][1].populate.owner.populate.user_detail).toEqual({ fields: ["id"] });
+  });
+
   test("an admin's direct duplicate of a district-level project keeps its landkreis", async () => {
     await projectController.duplicateProjectDirectly(makeCtx("admin"));
 
