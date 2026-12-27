@@ -22,7 +22,7 @@ const { resolveCreateTarget, loadOwnAnchor } = require("../../../utils/project-c
 const { levelFilterClause, prioritizedListFilter } = require("../../../utils/dashboard-filters");
 const { auditLog } = require("../../../utils/audit-log");
 const { planSums } = require("../../../utils/financial-plan");
-const { buildOverview, buildCategoryBars } = require("../../../utils/region-dashboard");
+const { buildOverview, buildCategoryBars, buildProjectList } = require("../../../utils/region-dashboard");
 const { PROJECT_STATUSES, COUNTED_FILTER, isApproved, isCounted } = require("../../../utils/project-status");
 const { ApplicationError } = require("@strapi/utils").errors;
 const { createCoreController } = require("@strapi/strapi").factories;
@@ -1038,11 +1038,21 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
     if (scope === NO_PROJECTS) return NO_PROJECTS;
     const filters = this._applyScope(this._applyScope(this._buildBaseFilters(user), scope), levelClause);
     return await strapi.entityService.findMany("api::project.project", {
-      fields: ["status", "projectStatus", "plannedStart", "plannedEnd", "sentToFundingAt", "grantNoticeAt"],
+      fields: [
+        "title",
+        "updatedAt",
+        "status",
+        "projectStatus",
+        "plannedStart",
+        "plannedEnd",
+        "sentToFundingAt",
+        "grantNoticeAt",
+      ],
       filters,
       populate: {
         categories: { fields: ["id", "title"] },
         municipality: { fields: ["id", "title"] },
+        landkreis: { fields: ["id", "title"] },
         financialPlan: { populate: { costAndFinance: true } },
       },
     });
@@ -1067,6 +1077,35 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
       const projects = await this._regionDashboardProjects(user, levelClause);
       if (projects === NO_PROJECTS) return ctx.forbidden(t(ctx, "projectsNoMunicipalityAssigned"));
       return buildCategoryBars(projects, ctx.query);
+    } catch (error) {
+      strapi.log.error(error);
+      ctx.throw(500, t(ctx, "internalError"));
+    }
+  },
+
+  // Project ids of the user's own priority list, in list order. An admin has none.
+  async _ownPriorityOrder(user) {
+    if (isAdminUser(user)) return [];
+    const { municipalityId, landkreisId } = await loadOwnAnchor(strapi, user.id);
+    const [level, id] =
+      isDistrictRole(user) || !municipalityId ? ["landkreis", landkreisId] : ["municipality", municipalityId];
+    if (!id) return [];
+    const entries = await strapi.entityService.findMany("api::prioritized-project.prioritized-project", {
+      fields: ["id"],
+      filters: { [level]: { id } },
+      sort: { position: "asc" },
+      populate: { project: { fields: ["id"] } },
+    });
+    return entries.filter((entry) => entry.project).map((entry) => entry.project.id);
+  },
+
+  async regionDashboardProjects(ctx) {
+    try {
+      const { user } = ctx.state;
+      if (isGuestUser(user)) return ctx.forbidden(t(ctx, "regionDashboardListForbidden"));
+      const projects = await this._regionDashboardProjects(user);
+      if (projects === NO_PROJECTS) return ctx.forbidden(t(ctx, "projectsNoMunicipalityAssigned"));
+      return buildProjectList(projects, await this._ownPriorityOrder(user));
     } catch (error) {
       strapi.log.error(error);
       ctx.throw(500, t(ctx, "internalError"));

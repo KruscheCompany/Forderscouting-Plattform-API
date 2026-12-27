@@ -1,6 +1,7 @@
 "use strict";
 
 const mockProjectFindMany = jest.fn();
+const mockPriorityFindMany = jest.fn();
 
 const USER_DETAILS = {
   5: { id: 50, municipality: { id: 10 } },
@@ -17,6 +18,7 @@ const mockStrapi = {
         return detail ? [detail] : [];
       }
       if (uid === "api::project.project") return mockProjectFindMany(options);
+      if (uid === "api::prioritized-project.prioritized-project") return mockPriorityFindMany(options);
       throw new Error(`unexpected findMany ${uid}`);
     }),
     findOne: jest.fn(async (uid, id) => {
@@ -66,9 +68,10 @@ const ownClauses = (id) => [{ owner: { id } }, { editors: { id } }, { readers: {
 beforeEach(() => {
   global.strapi = mockStrapi;
   mockProjectFindMany.mockReset().mockResolvedValue([PROJECT]);
+  mockPriorityFindMany.mockReset().mockResolvedValue([]);
 });
 
-describe.each(["regionDashboard", "regionDashboardCategories"])("%s", (action) => {
+describe.each(["regionDashboard", "regionDashboardCategories", "regionDashboardProjects"])("%s", (action) => {
   test("has a route", () => {
     expect(routes.some((route) => route.handler === `project.${action}`)).toBe(true);
   });
@@ -88,11 +91,6 @@ describe.each(["regionDashboard", "regionDashboardCategories"])("%s", (action) =
     expect(usedFilters()).toContainEqual({
       $or: [{ municipality: { id: { $in: [10, 11] } } }, { landkreis: { id: 3 } }, ...ownClauses(9)],
     });
-  });
-
-  test("a guest is limited to their location", async () => {
-    await controller[action](makeCtx(12, "guest"));
-    expect(usedFilters()).toContainEqual({ $or: [{ info: { location: "Musterdorf" } }, { location: { id: 7 } }] });
   });
 
   test("a user without an anchor is refused", async () => {
@@ -146,5 +144,47 @@ describe("category bars", () => {
     const hit = await controller.regionDashboardCategories(makeCtx(1, "admin", { completionYear: "2027", status: "grantNotice" }));
     expect(hit).toEqual([{ id: 1, title: "Klimaschutz", projects: 1, requestedFunding: 600, grantedFunding: 600 }]);
     expect(await controller.regionDashboardCategories(makeCtx(1, "admin", { completionYear: "2020" }))).toEqual([]);
+  });
+});
+
+describe("guests", () => {
+  test.each(["regionDashboard", "regionDashboardCategories"])("%s is limited to their location", async (action) => {
+    await controller[action](makeCtx(12, "guest"));
+    expect(usedFilters()).toContainEqual({ $or: [{ info: { location: "Musterdorf" } }, { location: { id: 7 } }] });
+  });
+
+  test("get no project list", async () => {
+    const result = await controller.regionDashboardProjects(makeCtx(12, "guest"));
+    expect(result.forbidden).toBe(true);
+    expect(mockProjectFindMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("project list", () => {
+  const priorityFilters = () => mockPriorityFindMany.mock.calls[0][0].filters;
+
+  test("puts the projects of the own priority list first", async () => {
+    mockProjectFindMany.mockResolvedValue([
+      { ...PROJECT, id: 1, updatedAt: "2026-05-01T00:00:00.000Z" },
+      { ...PROJECT, id: 2, updatedAt: "2026-01-01T00:00:00.000Z" },
+    ]);
+    mockPriorityFindMany.mockResolvedValue([{ project: null }, { project: { id: 2 } }]);
+    const rows = await controller.regionDashboardProjects(makeCtx(5, "leader"));
+    expect(rows.map(({ id }) => id)).toEqual([2, 1]);
+  });
+
+  test("a municipal role uses its municipality's list", async () => {
+    await controller.regionDashboardProjects(makeCtx(5, "authenticated"));
+    expect(priorityFilters()).toEqual({ municipality: { id: 10 } });
+  });
+
+  test("a district role uses its district's list", async () => {
+    await controller.regionDashboardProjects(makeCtx(9, "landkreis_leader"));
+    expect(priorityFilters()).toEqual({ landkreis: { id: 3 } });
+  });
+
+  test("an admin has no list of their own", async () => {
+    await controller.regionDashboardProjects(makeCtx(1, "admin"));
+    expect(mockPriorityFindMany).not.toHaveBeenCalled();
   });
 });

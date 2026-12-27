@@ -1,6 +1,6 @@
 "use strict";
 
-const { buildOverview, buildCategoryBars } = require("../../src/utils/region-dashboard");
+const { buildOverview, buildCategoryBars, buildProjectList } = require("../../src/utils/region-dashboard");
 
 const plan = (investment, funding, own) => ({
   costAndFinance: [
@@ -216,5 +216,72 @@ describe("category bars", () => {
     expect(buildCategoryBars(projects, { startYear: "2026" })[0].projects).toBe(2);
     expect(buildCategoryBars(projects, { startYear: "2026", completionYear: "2028" })[0].projects).toBe(1);
     expect(buildCategoryBars(projects, { completionYear: "2031" })).toEqual([]);
+  });
+});
+
+describe("project list", () => {
+  const listed = (overrides) => project({ title: "Idee", updatedAt: "2026-01-01T00:00:00.000Z", ...overrides });
+
+  test("a row carries what the table and its filters need", () => {
+    const [row] = buildProjectList([
+      listed({
+        id: 7,
+        status: "grantNotice",
+        projectStatus: "inImplementation",
+        plannedStart: "2026-03-01",
+        plannedEnd: "2028-03-01",
+        municipality: { id: 10, title: "Musterdorf" },
+      }),
+    ]);
+    expect(row).toEqual({
+      id: 7,
+      title: "Idee",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      status: "inImplementation",
+      priority: null,
+      categories: [CLIMATE],
+      municipality: { id: 10, title: "Musterdorf" },
+      landkreis: null,
+      startYear: 2026,
+      completionYear: 2028,
+      requestedFunding: 600,
+      grantedFunding: 600,
+    });
+  });
+
+  test("prioritized projects come first in their list order, the rest newest first", () => {
+    const rows = buildProjectList(
+      [
+        listed({ id: 1, updatedAt: "2026-01-01T00:00:00.000Z" }),
+        listed({ id: 2, updatedAt: "2026-05-01T00:00:00.000Z" }),
+        listed({ id: 3, updatedAt: "2026-02-01T00:00:00.000Z" }),
+        listed({ id: 4, updatedAt: "2025-01-01T00:00:00.000Z" }),
+      ],
+      [4, 99, 1]
+    );
+    expect(rows.map(({ id, priority }) => [id, priority])).toEqual([[4, 1], [1, 2], [2, null], [3, null]]);
+  });
+
+  test("a project without a financial plan has no amounts", () => {
+    const [row] = buildProjectList([listed({ status: "grantNotice", financialPlan: null })]);
+    expect(row).toMatchObject({ requestedFunding: 0, grantedFunding: 0 });
+  });
+
+  test("the rows of a category add up to its bars", () => {
+    const projects = [
+      listed({ id: 1 }),
+      listed({ id: 2, status: "grantNotice" }),
+      listed({ id: 3, status: "grantNotice", projectStatus: "stoppedOrPostponed" }),
+      listed({ id: 4, status: "rejectionNotice" }),
+      listed({ id: 5, status: "grantNotice", categories: [CLIMATE, MOBILITY] }),
+    ];
+    const rows = buildProjectList(projects);
+    for (const bar of buildCategoryBars(projects)) {
+      const ofBar = rows.filter(({ categories }) => categories.some(({ id }) => id === bar.id));
+      const total = (key) => ofBar.reduce((all, row) => all + row[key], 0);
+      expect(ofBar).toHaveLength(bar.projects);
+      expect(total("requestedFunding")).toBe(bar.requestedFunding);
+      expect(total("grantedFunding")).toBe(bar.grantedFunding);
+    }
   });
 });

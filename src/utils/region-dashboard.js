@@ -162,4 +162,36 @@ function buildCategoryBars(rawProjects, { category, status, startYear, completio
     .sort((a, b) => b.requestedFunding - a.requestedFunding);
 }
 
-module.exports = { buildOverview, buildCategoryBars };
+/**
+ * One row per project: prioritized ones first in list order, then the most recently saved.
+ *
+ * @param {object[]} rawProjects
+ * @param {number[]} [prioritizedIds] project ids in the order of the priority list
+ */
+function buildProjectList(rawProjects, prioritizedIds = []) {
+  const projects = withSums(rawProjects);
+  const listed = prioritizedIds.filter((id) => projects.some((project) => project.id === id));
+  const priorities = new Map(listed.map((id, index) => [id, index + 1]));
+
+  return projects
+    .map((project) => ({
+      id: project.id,
+      title: project.title,
+      updatedAt: project.updatedAt,
+      status: funnelKey(project),
+      priority: priorities.get(project.id) ?? null,
+      categories: project.categories || [],
+      municipality: project.municipality ?? null,
+      landkreis: project.landkreis ?? null,
+      startYear: yearOf(project.plannedStart),
+      completionYear: yearOf(project.plannedEnd),
+      requestedFunding: roundTo(project.sums.funding, 2),
+      grantedFunding: isApproved(project) ? roundTo(project.sums.funding, 2) : 0,
+    }))
+    .sort(
+      (a, b) =>
+        (a.priority ?? Infinity) - (b.priority ?? Infinity) || new Date(b.updatedAt) - new Date(a.updatedAt)
+    );
+}
+
+module.exports = { buildOverview, buildCategoryBars, buildProjectList };

@@ -1479,7 +1479,20 @@
     "planned": "geplant",
     "plannedHint": "Gepunktet: Fertigstellung nach {year}, geplante Beträge",
     "withoutYearHint": "Ohne Fertigstellungsjahr, nicht im Diagramm: {count}",
-    "noCompletionYears": "Noch keine bewilligten Projekte mit Fertigstellungsjahr."
+    "noCompletionYears": "Noch keine bewilligten Projekte mit Fertigstellungsjahr.",
+    "projectList": "Projektliste",
+    "prioritized": "Priorisiert",
+    "print": "Als PDF drucken",
+    "listLoadError": "Die Projektliste konnte nicht geladen werden.",
+    "presentationView": "Präsentationsansicht",
+    "allHidden": "Alle Bereiche sind ausgeblendet. Über die Präsentationsansicht blenden Sie sie wieder ein.",
+    "blocks": {
+      "figures": "Kennzahlen",
+      "categories": "Fördermittel nach Kategorie",
+      "statuses": "Projekte nach Bearbeitungsstatus",
+      "years": "Projekte nach Fertigstellungsjahr",
+      "projects": "Projektliste"
+    }
   },
   "ProjectDashboard": {
     "activeProjects": "Aktive Projektchecks",
@@ -1732,6 +1745,7 @@
   "districtLeaderSingleLeader": "Es kann nur eine*n Landkreis-Koordinator*in pro Landkreis geben.",
   "Ein*e Landkreis-Benutzer*in muss genau einem Landkreis zugeordnet sein": "Ein*e Landkreis-Benutzer*in muss genau einem Landkreis zugeordnet sein",
   "Bitte weisen Sie dem Benutzer eine Verwaltung zu": "Bitte weisen Sie dem Benutzer eine Verwaltung zu",
+  "regionDashboardListForbidden": "Die Projektliste des Region-Dashboards steht Gästen nicht zur Verfügung.",
   "projectOutsideLocationAccess": "Sie haben keinen Zugriff auf Projekte außerhalb Ihres Standorts.",
   "Es kann nur eine*n Koordinator*in pro Verwaltung geben": {
     "": "Es kann nur eine*n Koordinator*in pro Verwaltung geben."

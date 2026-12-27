@@ -1420,7 +1420,20 @@
     "planned": "planned",
     "plannedHint": "Dotted: completion after {year}, planned amounts",
     "withoutYearHint": "Without a completion year, not in the chart: {count}",
-    "noCompletionYears": "No approved projects with a completion year yet."
+    "noCompletionYears": "No approved projects with a completion year yet.",
+    "projectList": "Project list",
+    "prioritized": "Prioritised",
+    "print": "Print as PDF",
+    "listLoadError": "The project list could not be loaded.",
+    "presentationView": "Presentation view",
+    "allHidden": "All sections are hidden. Use the presentation view to show them again.",
+    "blocks": {
+      "figures": "Key figures",
+      "categories": "Funding by category",
+      "statuses": "Projects by status",
+      "years": "Projects by completion year",
+      "projects": "Project list"
+    }
   },
   "ProjectDashboard": {
     "activeProjects": "Active Projects",
@@ -1732,6 +1745,7 @@
   "districtLeaderSingleLeader": "There can only be one district coordinator per district.",
   "Ein*e Landkreis-Benutzer*in muss genau einem Landkreis zugeordnet sein": "A district user must be assigned to exactly one district",
   "Bitte weisen Sie dem Benutzer eine Verwaltung zu": "Please assign the user to an administration",
+  "regionDashboardListForbidden": "The project list of the region dashboard is not available to guests.",
   "projectOutsideLocationAccess": "You do not have access to projects outside your location.",
   "Es kann nur eine*n Koordinator*in pro Verwaltung geben": {
     "": "There can only be one coordinator per administration."
