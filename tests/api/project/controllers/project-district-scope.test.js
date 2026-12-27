@@ -100,7 +100,7 @@ const districtScope = (userId) => ({
   ],
 });
 
-const guestScope = { $or: [{ info: { location: "Musterdorf" } }, { location: { id: 7 } }] };
+const guestScope = { $or: [{ $and: [{ info: { location: "Musterdorf" } }, { municipality: { id: 10 } }] }, { location: { id: 7 } }] };
 
 // A scope clause is one that restricts by municipality/landkreis/location or the no-match id.
 const isScopeClause = (clause) =>

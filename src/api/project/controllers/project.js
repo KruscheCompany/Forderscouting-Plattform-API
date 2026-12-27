@@ -1053,6 +1053,7 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
         categories: { fields: ["id", "title"] },
         municipality: { fields: ["id", "title"] },
         landkreis: { fields: ["id", "title"] },
+        location: { fields: ["id", "title", "latitude", "longitude"] },
         financialPlan: { populate: { costAndFinance: true } },
       },
     });

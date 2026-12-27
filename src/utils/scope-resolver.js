@@ -278,10 +278,15 @@ const ownProjectClauses = (userId) => [
 
 // Matches either the legacy free-text location or the assigned location
 // relation. Fails closed (matches nothing) if a guest has neither - never
-// silently drops the location restriction.
+// silently drops the location restriction. Titles are unique only within a
+// municipality, so the free text counts only there.
 function guestLocationClause(detail) {
   const clauses = [];
-  if (detail.location) clauses.push({ info: { location: detail.location } });
+  const municipalityId = detail.assignedLocation?.municipality?.id;
+  if (detail.location) {
+    const byText = { info: { location: detail.location } };
+    clauses.push(municipalityId ? { $and: [byText, { municipality: { id: municipalityId } }] } : byText);
+  }
   if (detail.assignedLocation?.id) clauses.push({ location: { id: detail.assignedLocation.id } });
   if (clauses.length === 0) return NO_PROJECTS;
   if (clauses.length === 1) return clauses[0];

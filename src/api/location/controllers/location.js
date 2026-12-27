@@ -18,6 +18,52 @@ async function existingMunicipalityId(strapi, value) {
   return municipality ? id : null;
 }
 
+const POSTAL_CODE = /^\d{5}$/;
+// Generous bounds of Germany: they catch swapped or mistyped values.
+const BOUNDS = { latitude: [47, 55.2], longitude: [5.5, 15.5] };
+
+const isBlank = (value) => value === null || value === undefined || value === '';
+
+// Normalizes position and postal code in place. Returns null or the error message.
+function checkPosition(data = {}) {
+  if (data.postalCode !== undefined) {
+    data.postalCode = isBlank(data.postalCode) ? null : String(data.postalCode).trim();
+    if (data.postalCode !== null && !POSTAL_CODE.test(data.postalCode)) {
+      return 'Bitte geben Sie eine fünfstellige Postleitzahl an';
+    }
+  }
+
+  if (data.latitude === undefined && data.longitude === undefined) return null;
+  if (isBlank(data.latitude) && isBlank(data.longitude)) {
+    Object.assign(data, { latitude: null, longitude: null });
+    return null;
+  }
+  for (const [key, [min, max]] of Object.entries(BOUNDS)) {
+    const value = isBlank(data[key]) ? NaN : Number(data[key]);
+    if (!(value >= min && value <= max)) {
+      return 'Bitte geben Sie einen gültigen Breiten- und Längengrad in Deutschland an';
+    }
+    data[key] = value;
+  }
+  return null;
+}
+
+async function isTitleTaken(strapi, { title, municipality, exceptId }) {
+  if (!title || !municipality) return false;
+  const [other] = await strapi.entityService.findMany('api::location.location', {
+    fields: ['id'],
+    filters: {
+      title: { $eqi: String(title).trim() },
+      municipality: { id: municipality },
+      ...(exceptId && { id: { $ne: exceptId } }),
+    },
+    limit: 1,
+  }) || [];
+  return Boolean(other);
+}
+
+const TITLE_TAKEN = 'Diesen Ort gibt es in dieser Verwaltung bereits';
+
 module.exports = createCoreController('api::location.location', ({ strapi }) => ({
   // A guest's municipality is derived from their Ort, so an Ort must never be
   // saved without one.
@@ -26,6 +72,9 @@ module.exports = createCoreController('api::location.location', ({ strapi }) => 
     const municipality = await existingMunicipalityId(strapi, data?.municipality);
     if (municipality === null) return ctx.badRequest(t(ctx, "Bitte wählen Sie eine Verwaltung aus"));
     data.municipality = municipality;
+    const positionError = checkPosition(data);
+    if (positionError) return ctx.badRequest(t(ctx, positionError));
+    if (await isTitleTaken(strapi, data)) return ctx.badRequest(t(ctx, TITLE_TAKEN));
     return super.create(ctx);
   },
   async update(ctx) {
@@ -34,6 +83,20 @@ module.exports = createCoreController('api::location.location', ({ strapi }) => 
       const municipality = await existingMunicipalityId(strapi, data.municipality);
       if (municipality === null) return ctx.badRequest(t(ctx, "Bitte wählen Sie eine Verwaltung aus"));
       data.municipality = municipality;
+    }
+    const positionError = checkPosition(data);
+    if (positionError) return ctx.badRequest(t(ctx, positionError));
+    if (data?.title !== undefined || data?.municipality !== undefined) {
+      const exceptId = Number(ctx.params.id);
+      const saved = await strapi.entityService.findOne('api::location.location', exceptId, {
+        fields: ['title'],
+        populate: { municipality: { fields: ['id'] } },
+      });
+      const title = data.title ?? saved?.title;
+      const municipality = data.municipality ?? saved?.municipality?.id;
+      if (await isTitleTaken(strapi, { title, municipality, exceptId })) {
+        return ctx.badRequest(t(ctx, TITLE_TAKEN));
+      }
     }
     return super.update(ctx);
   },

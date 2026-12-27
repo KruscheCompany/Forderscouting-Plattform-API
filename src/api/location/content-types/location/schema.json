@@ -14,8 +14,21 @@
   "attributes": {
     "title": {
       "type": "string",
-      "required": true,
-      "unique": true
+      "required": true
+    },
+    "latitude": {
+      "type": "float",
+      "min": -90,
+      "max": 90
+    },
+    "longitude": {
+      "type": "float",
+      "min": -180,
+      "max": 180
+    },
+    "postalCode": {
+      "type": "string",
+      "regex": "^\\d{5}$"
     },
     "municipality": {
       "type": "relation",
