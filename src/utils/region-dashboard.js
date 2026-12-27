@@ -183,6 +183,7 @@ function buildProjectList(rawProjects, prioritizedIds = []) {
       categories: project.categories || [],
       municipality: project.municipality ?? null,
       landkreis: project.landkreis ?? null,
+      location: project.location ?? null,
       startYear: yearOf(project.plannedStart),
       completionYear: yearOf(project.plannedEnd),
       requestedFunding: roundTo(project.sums.funding, 2),

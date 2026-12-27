@@ -14,7 +14,7 @@ const USER_DETAILS = {
   5: { id: 50, municipality: { id: 10 } }, // leader of municipality 10
   6: { id: 60, municipality: { id: 10 } }, // authenticated of municipality 10
   9: { id: 90, landkreis: { id: 3 } }, // landkreis_user / landkreis_leader of district 3
-  12: { id: 120, location: "Musterdorf", assignedLocation: { id: 7, municipality: { id: 10 } } }, // guest
+  12: { id: 120, location: "Musterdorf", assignedLocation: { id: 7, title: "Musterdorf", municipality: { id: 10 } } }, // guest
   14: { id: 140 }, // no anchor at all
 };
 
@@ -100,7 +100,7 @@ const districtScope = (userId) => ({
   ],
 });
 
-const guestScope = { $or: [{ info: { location: "Musterdorf" } }, { location: { id: 7 } }] };
+const guestScope = { $or: [{ $and: [{ info: { location: "Musterdorf" } }, { municipality: { id: 10 } }] }, { location: { id: 7 } }] };
 
 // A scope clause is one that restricts by municipality/landkreis/location or the no-match id.
 const isScopeClause = (clause) =>

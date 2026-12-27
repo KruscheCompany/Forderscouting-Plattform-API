@@ -154,6 +154,7 @@ describe("location controller - create() and update()", () => {
   beforeEach(() => {
     mockFindOne.mockReset();
     mockFindOne.mockImplementation(async (uid, id) => (id === 100 ? { id } : null));
+    mockFindMany.mockReset().mockResolvedValue([]);
     mockSuperCreate.mockReset().mockResolvedValue("created");
     mockSuperUpdate.mockReset().mockResolvedValue("updated");
   });
@@ -221,6 +222,76 @@ describe("location controller - delete()", () => {
     expect(await controller.delete(makeDeleteCtx())).toBe("deleted");
     expect(mockDetailCount).toHaveBeenCalledWith({
       where: { assignedLocation: { id: "1000" }, user: { role: { type: "guest" } } },
+    });
+  });
+});
+
+describe("location controller - position, postal code and title", () => {
+  const save = (action, data) => {
+    const ctx = {
+      params: { id: "1000" },
+      request: { headers: {}, body: { data } },
+      badRequest: jest.fn((message) => ({ badRequest: message })),
+    };
+    return controller[action](ctx).then((result) => ({ result, data }));
+  };
+  const valid = { title: "Ort A", municipality: 100 };
+
+  beforeEach(() => {
+    [mockSuperCreate, mockSuperUpdate].forEach((mock) => mock.mockReset().mockResolvedValue("saved"));
+    mockFindMany.mockReset().mockResolvedValue([]);
+    mockFindOne.mockReset().mockImplementation(async (uid, id) =>
+      uid === "api::location.location" ? { id, title: "Ort A", municipality: { id: 100 } } : { id }
+    );
+  });
+
+  test("numbers sent as text are stored as numbers, empty values as null", async () => {
+    const { result, data } = await save("create", { ...valid, latitude: "54.56", longitude: "9.18", postalCode: "" });
+    expect(result).toBe("saved");
+    expect(data).toMatchObject({ latitude: 54.56, longitude: 9.18, postalCode: null });
+  });
+
+  test("a position can be removed", async () => {
+    const { result, data } = await save("update", { latitude: null, longitude: "" });
+    expect(result).toBe("saved");
+    expect(data).toMatchObject({ latitude: null, longitude: null });
+  });
+
+  test("an update without position fields leaves them alone", async () => {
+    const { data } = await save("update", { title: "Ort A" });
+    expect(data).not.toHaveProperty("latitude");
+    expect(data).not.toHaveProperty("postalCode");
+  });
+
+  test.each([
+    ["only a latitude", { latitude: 54.5 }],
+    ["one half emptied", { latitude: 54.5, longitude: null }],
+    ["swapped values", { latitude: 9.18, longitude: 54.56 }],
+    ["text", { latitude: "abc", longitude: 9 }],
+  ])("%s is refused", async (_, position) => {
+    const { result } = await save("update", position);
+    expect(result.badRequest).toBe("Bitte geben Sie einen gültigen Breiten- und Längengrad in Deutschland an");
+    expect(mockSuperUpdate).not.toHaveBeenCalled();
+  });
+
+  test.each(["2588", "258845", "25a84"])("postal code %s is refused", async (postalCode) => {
+    const { result } = await save("create", { ...valid, postalCode });
+    expect(result.badRequest).toBe("Bitte geben Sie eine fünfstellige Postleitzahl an");
+  });
+
+  test("the same title is refused within one municipality", async () => {
+    mockFindMany.mockResolvedValue([{ id: 5 }]);
+    const { result } = await save("create", valid);
+    expect(result.badRequest).toBe("Diesen Ort gibt es in dieser Verwaltung bereits");
+    expect(mockFindMany.mock.calls[0][1].filters).toEqual({ title: { $eqi: "Ort A" }, municipality: { id: 100 } });
+  });
+
+  test("moving a location checks its title in the new municipality, without itself", async () => {
+    await save("update", { municipality: 200 });
+    expect(mockFindMany.mock.calls[0][1].filters).toEqual({
+      title: { $eqi: "Ort A" },
+      municipality: { id: 200 },
+      id: { $ne: 1000 },
     });
   });
 });

@@ -231,6 +231,7 @@ describe("project list", () => {
         plannedStart: "2026-03-01",
         plannedEnd: "2028-03-01",
         municipality: { id: 10, title: "Musterdorf" },
+        location: { id: 7, title: "Viöl", latitude: 54.56, longitude: 9.18 },
       }),
     ]);
     expect(row).toEqual({
@@ -242,6 +243,7 @@ describe("project list", () => {
       categories: [CLIMATE],
       municipality: { id: 10, title: "Musterdorf" },
       landkreis: null,
+      location: { id: 7, title: "Viöl", latitude: 54.56, longitude: 9.18 },
       startYear: 2026,
       completionYear: 2028,
       requestedFunding: 600,

@@ -88,6 +88,9 @@
     },
     "hiddenDashboardBlocks": {
       "type": "json"
+    },
+    "mapSettings": {
+      "type": "json"
     }
   }
 }

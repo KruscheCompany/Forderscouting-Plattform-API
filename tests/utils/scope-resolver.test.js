@@ -610,16 +610,18 @@ describe("projectScopeClause", () => {
   });
 
   test("a guest with a free-text location matches the info.location string", async () => {
-    const strapi = strapiFor({ 11: { roleType: "guest", location: "Musterstadt" } });
-    expect(await projectScopeClause(strapi, userOf(11, "guest"))).toEqual({ info: { location: "Musterstadt" } });
+    const strapi = strapiFor({ 11: { roleType: "guest", location: "Musterstadt", municipality: { id: 100 } } });
+    expect(await projectScopeClause(strapi, userOf(11, "guest"))).toEqual({
+      $and: [{ info: { location: "Musterstadt" } }, { municipality: { id: 100 } }],
+    });
   });
 
   test("a guest with both matches either", async () => {
     const strapi = strapiFor({
-      12: { roleType: "guest", location: "Musterstadt", assignedLocation: { id: 7 } },
+      12: { roleType: "guest", location: "Musterstadt", assignedLocation: { id: 7, title: "Musterstadt", municipality: { id: 100 } } },
     });
     expect(await projectScopeClause(strapi, userOf(12, "guest"))).toEqual({
-      $or: [{ info: { location: "Musterstadt" } }, { location: { id: 7 } }],
+      $or: [{ $and: [{ info: { location: "Musterstadt" } }, { municipality: { id: 100 } }] }, { location: { id: 7 } }],
     });
   });
 
@@ -688,5 +690,37 @@ describe("isProjectInScope", () => {
   test("false when the project is not matched", async () => {
     const { strapi } = withCount({ 5: { municipality: { id: 100 }, roleType: "leader" } }, 0);
     expect(await isProjectInScope(strapi, userOf(5, "leader"), 42)).toBe(false);
+  });
+});
+
+describe("projectScopeClause for guests with a free-text location", () => {
+  const clauseFor = (detail) =>
+    projectScopeClause(
+      { entityService: { findMany: async () => [{ user: { role: { type: "guest" } }, ...detail }] } },
+      { id: 1, role: { type: "guest" } }
+    );
+  const textIn = (id) => ({ $and: [{ info: { location: "Neukirchen" } }, { municipality: { id } }] });
+
+  test("the text counts only in the municipality of the assigned location", async () => {
+    const detail = { location: "Neukirchen", municipality: { id: 200 }, assignedLocation: { id: 7, title: "Neukirchen", municipality: { id: 100 } } };
+    expect(await clauseFor(detail)).toEqual({ $or: [textIn(100), { location: { id: 7 } }] });
+  });
+
+  test("a moved guest no longer matches the village they came from", async () => {
+    const detail = { location: "Alt-Ort", assignedLocation: { id: 7, title: "Neukirchen", municipality: { id: 100 } } };
+    expect(await clauseFor(detail)).toEqual({ $or: [textIn(100), { location: { id: 7 } }] });
+  });
+
+  test("without an assigned location it counts in the stored municipality", async () => {
+    expect(await clauseFor({ location: "Neukirchen", municipality: { id: 200 } })).toEqual(textIn(200));
+  });
+
+  test("an assigned location without a municipality does not fall back to a stale one", async () => {
+    const detail = { location: "Neukirchen", municipality: { id: 200 }, assignedLocation: { id: 7, municipality: null } };
+    expect(await clauseFor(detail)).toEqual({ location: { id: 7 } });
+  });
+
+  test("the text alone gives access to nothing", async () => {
+    expect(await clauseFor({ location: "Neukirchen" })).toBe(NO_PROJECTS);
   });
 });

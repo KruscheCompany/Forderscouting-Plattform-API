@@ -6,7 +6,7 @@ const mockPriorityFindMany = jest.fn();
 const USER_DETAILS = {
   5: { id: 50, municipality: { id: 10 } },
   9: { id: 90, landkreis: { id: 3 } },
-  12: { id: 120, location: "Musterdorf", assignedLocation: { id: 7, municipality: { id: 10 } } },
+  12: { id: 120, location: "Musterdorf", assignedLocation: { id: 7, title: "Musterdorf", municipality: { id: 10 } } },
   14: { id: 140 },
 };
 
@@ -150,7 +150,7 @@ describe("category bars", () => {
 describe("guests", () => {
   test.each(["regionDashboard", "regionDashboardCategories"])("%s is limited to their location", async (action) => {
     await controller[action](makeCtx(12, "guest"));
-    expect(usedFilters()).toContainEqual({ $or: [{ info: { location: "Musterdorf" } }, { location: { id: 7 } }] });
+    expect(usedFilters()).toContainEqual({ $or: [{ $and: [{ info: { location: "Musterdorf" } }, { municipality: { id: 10 } }] }, { location: { id: 7 } }] });
   });
 
   test("get no project list", async () => {
