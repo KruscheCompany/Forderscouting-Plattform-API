@@ -21,6 +21,8 @@ const {
 const { resolveCreateTarget, loadOwnAnchor } = require("../../../utils/project-create-target");
 const { levelFilterClause, prioritizedListFilter } = require("../../../utils/dashboard-filters");
 const { auditLog } = require("../../../utils/audit-log");
+const { planSums } = require("../../../utils/financial-plan");
+const { buildOverview, buildCategoryBars, buildProjectList } = require("../../../utils/region-dashboard");
 const { PROJECT_STATUSES, COUNTED_FILTER, isApproved, isCounted } = require("../../../utils/project-status");
 const { ApplicationError } = require("@strapi/utils").errors;
 const { createCoreController } = require("@strapi/strapi").factories;
@@ -1005,26 +1007,11 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
           return;
         }
 
-        if (project.financialPlan && project.financialPlan.costAndFinance) {
-          project.financialPlan.costAndFinance.forEach(item => {
-            // Values are stored in German format: dot = thousand separator, comma = decimal
-            let numValue = 0;
-            if (item.value && item.value !== '') {
-              const normalized = item.value.replace(/\./g, '').replace(',', '.');
-              numValue = parseFloat(normalized) || 0;
-            }
-
-            if (item.title === "Gesamtinvestition") {
-              financialSums.gesamtinvestition += numValue;
-            } else if (item.title === "Fördermittel") {
-              financialSums.foerdermittel += numValue;
-            } else if (item.title === "Eigenmittel") {
-              financialSums.Eigenmittel += numValue;
-            } else if (item.title === "Drittmittel") {
-              financialSums.Drittmittel += numValue;
-            }
-          });
-        }
+        const sums = planSums(project.financialPlan);
+        financialSums.gesamtinvestition += sums.investment;
+        financialSums.foerdermittel += sums.funding;
+        financialSums.Eigenmittel += sums.ownFunds;
+        financialSums.Drittmittel += sums.thirdPartyFunds;
       });
 
       Object.keys(financialSums).forEach(key => {
@@ -1039,6 +1026,86 @@ module.exports = createCoreController("api::project.project", ({ strapi }) => ({
         activeProjects,
         financialSums
       };
+    } catch (error) {
+      strapi.log.error(error);
+      ctx.throw(500, t(ctx, "internalError"));
+    }
+  },
+
+  // NO_PROJECTS when the user has no anchor.
+  async _regionDashboardProjects(user, levelClause = null) {
+    const scope = await projectScopeClause(strapi, user);
+    if (scope === NO_PROJECTS) return NO_PROJECTS;
+    const filters = this._applyScope(this._applyScope(this._buildBaseFilters(user), scope), levelClause);
+    return await strapi.entityService.findMany("api::project.project", {
+      fields: [
+        "title",
+        "updatedAt",
+        "status",
+        "projectStatus",
+        "plannedStart",
+        "plannedEnd",
+        "sentToFundingAt",
+        "grantNoticeAt",
+      ],
+      filters,
+      populate: {
+        categories: { fields: ["id", "title"] },
+        municipality: { fields: ["id", "title"] },
+        landkreis: { fields: ["id", "title"] },
+        financialPlan: { populate: { costAndFinance: true } },
+      },
+    });
+  },
+
+  async regionDashboard(ctx) {
+    try {
+      const { user } = ctx.state;
+      const projects = await this._regionDashboardProjects(user);
+      if (projects === NO_PROJECTS) return ctx.forbidden(t(ctx, "projectsNoMunicipalityAssigned"));
+      return buildOverview(projects, { withApprovalTime: isAdminUser(user) || isAnyLeader(user) });
+    } catch (error) {
+      strapi.log.error(error);
+      ctx.throw(500, t(ctx, "internalError"));
+    }
+  },
+
+  async regionDashboardCategories(ctx) {
+    try {
+      const { user } = ctx.state;
+      const levelClause = await levelFilterClause(strapi, user, ctx.query);
+      const projects = await this._regionDashboardProjects(user, levelClause);
+      if (projects === NO_PROJECTS) return ctx.forbidden(t(ctx, "projectsNoMunicipalityAssigned"));
+      return buildCategoryBars(projects, ctx.query);
+    } catch (error) {
+      strapi.log.error(error);
+      ctx.throw(500, t(ctx, "internalError"));
+    }
+  },
+
+  // Project ids of the user's own priority list, in list order. An admin has none.
+  async _ownPriorityOrder(user) {
+    if (isAdminUser(user)) return [];
+    const { municipalityId, landkreisId } = await loadOwnAnchor(strapi, user.id);
+    const [level, id] =
+      isDistrictRole(user) || !municipalityId ? ["landkreis", landkreisId] : ["municipality", municipalityId];
+    if (!id) return [];
+    const entries = await strapi.entityService.findMany("api::prioritized-project.prioritized-project", {
+      fields: ["id"],
+      filters: { [level]: { id } },
+      sort: { position: "asc" },
+      populate: { project: { fields: ["id"] } },
+    });
+    return entries.filter((entry) => entry.project).map((entry) => entry.project.id);
+  },
+
+  async regionDashboardProjects(ctx) {
+    try {
+      const { user } = ctx.state;
+      if (isGuestUser(user)) return ctx.forbidden(t(ctx, "regionDashboardListForbidden"));
+      const projects = await this._regionDashboardProjects(user);
+      if (projects === NO_PROJECTS) return ctx.forbidden(t(ctx, "projectsNoMunicipalityAssigned"));
+      return buildProjectList(projects, await this._ownPriorityOrder(user));
     } catch (error) {
       strapi.log.error(error);
       ctx.throw(500, t(ctx, "internalError"));

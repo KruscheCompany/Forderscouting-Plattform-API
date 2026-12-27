@@ -85,6 +85,9 @@
     },
     "lastSeenNotificationsAt": {
       "type": "datetime"
+    },
+    "hiddenDashboardBlocks": {
+      "type": "json"
     }
   }
 }
