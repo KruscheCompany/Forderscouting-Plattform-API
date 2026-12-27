@@ -23,12 +23,28 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
-function buildEmailHtml({ greeting = "Hallo,", bodyHtml, cta = null }) {
+const TEXTS = {
+  de: {
+    greeting: "Hallo,",
+    linkFallback: "Falls der Button nicht funktioniert, nutzen Sie bitte diesen Link:",
+    closing: "Vielen Dank!",
+    footer: "Diese E-Mail wurde automatisch von der Interkommunalen Förderscouting-Plattform Nordfriesland versendet.",
+  },
+  en: {
+    greeting: "Hello,",
+    linkFallback: "If the button does not work, please use this link:",
+    closing: "Thank you!",
+    footer: "This email was sent automatically by the Interkommunale Förderscouting-Plattform Nordfriesland.",
+  },
+};
+
+function buildEmailHtml({ greeting, bodyHtml, cta = null, language = "de" }) {
+  const texts = TEXTS[language] || TEXTS.de;
   const ctaBlock = cta
     ? `<p style="text-align: center; margin: 28px 0;">
       <a href="${cta.url}" style="background-color: #000055; color: #ffffff; text-decoration: none; padding: 12px 28px; border-radius: 6px; font-size: 15px; display: inline-block;">${cta.label}</a>
     </p>
-    <p style="font-size: 13px; color: #666666; line-height: 1.4;">Falls der Button nicht funktioniert, nutzen Sie bitte diesen Link:<br /><a href="${cta.url}" style="color: #000055;">${cta.url}</a></p>`
+    <p style="font-size: 13px; color: #666666; line-height: 1.4;">${texts.linkFallback}<br /><a href="${cta.url}" style="color: #000055;">${cta.url}</a></p>`
     : "";
 
   return `
@@ -37,11 +53,11 @@ function buildEmailHtml({ greeting = "Hallo,", bodyHtml, cta = null }) {
     <span style="color: #ffffff; font-size: 18px; font-weight: bold;">Projektkompass Kommune</span>
   </div>
   <div style="border: 1px solid #e0e0e0; border-top: none; border-radius: 0 0 8px 8px; padding: 24px;">
-    <p style="font-size: 15px; line-height: 1.5; margin-top: 0;">${greeting}</p>
+    <p style="font-size: 15px; line-height: 1.5; margin-top: 0;">${greeting ?? texts.greeting}</p>
     <div style="font-size: 15px; line-height: 1.5;">${bodyHtml}</div>
     ${ctaBlock}
-    <p style="font-size: 15px; line-height: 1.5; margin-top: 24px;">Vielen Dank!</p>
-    <p style="font-size: 13px; color: #999999; margin-top: 32px; border-top: 1px solid #eeeeee; padding-top: 16px;">Diese E-Mail wurde automatisch von der Interkommunalen Förderscouting-Plattform Nordfriesland versendet.</p>
+    <p style="font-size: 15px; line-height: 1.5; margin-top: 24px;">${texts.closing}</p>
+    <p style="font-size: 13px; color: #999999; margin-top: 32px; border-top: 1px solid #eeeeee; padding-top: 16px;">${texts.footer}</p>
   </div>
 </div>`.trim();
 }

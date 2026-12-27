@@ -17,10 +17,14 @@ function interpolate(message, params) {
   );
 }
 
-function t(ctx, message, params) {
-  const dict = resolveLocale(ctx) === "en" ? en : de;
+function translate(language, message, params) {
+  const dict = language === "en" ? en : de;
   const translated = typeof dict[message] === "string" ? dict[message] : message;
   return interpolate(translated, params);
 }
 
-module.exports = { t };
+function t(ctx, message, params) {
+  return translate(resolveLocale(ctx), message, params);
+}
+
+module.exports = { t, translate };
