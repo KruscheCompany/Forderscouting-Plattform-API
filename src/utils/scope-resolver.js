@@ -131,7 +131,7 @@ async function loadUserDetail(strapi, userId) {
     populate: {
       municipality: { fields: ["id"] },
       landkreis: { fields: ["id"] },
-      assignedLocation: { fields: ["id"], populate: { municipality: { fields: ["id"] } } },
+      assignedLocation: { fields: ["id", "title"], populate: { municipality: { fields: ["id"] } } },
       user: { populate: { role: { fields: ["type"] } } },
     },
   });
@@ -276,12 +276,17 @@ const ownProjectClauses = (userId) => [
   { readers: { id: userId } },
 ];
 
-// Matches either the legacy free-text location or the assigned location
-// relation. Fails closed (matches nothing) if a guest has neither - never
-// silently drops the location restriction.
+// Matches the assigned location, and by name the projects that carry their
+// village only as text. The guest's own legacy text counts only while no
+// location is assigned: it stays behind when an admin moves them. Titles are
+// unique only within a municipality, so a name counts only there. Fails closed
+// (matches nothing) - never silently drops the location restriction.
 function guestLocationClause(detail) {
   const clauses = [];
-  if (detail.location) clauses.push({ info: { location: detail.location } });
+  const { title, municipality } = detail.assignedLocation || { title: detail.location, municipality: detail.municipality };
+  if (title && municipality?.id) {
+    clauses.push({ $and: [{ info: { location: title } }, { municipality: { id: municipality.id } }] });
+  }
   if (detail.assignedLocation?.id) clauses.push({ location: { id: detail.assignedLocation.id } });
   if (clauses.length === 0) return NO_PROJECTS;
   if (clauses.length === 1) return clauses[0];

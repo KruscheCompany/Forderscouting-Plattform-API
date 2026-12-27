@@ -162,6 +162,20 @@ Follow this order on every environment (local, dev, stage, prod):
    branch `feat/hierarchy-path-schema-cleanup`; its first boot drops the link
    tables.
 
+## locations/ — coordinates for the map
+
+- **`import-coordinates.js`** — fills in latitude and longitude of locations
+  that have none, from the official place names GN250 (download link in the
+  file header). Matches by name and administration, never overwrites a set
+  position, and lists what an admin has to set by hand. Run it once per
+  environment after deploying 6.39.0. The matching lives in
+  `coordinates-plan.js`.
+
+  ```bash
+  node scripts/locations/import-coordinates.js --env=prod --file=GN250.csv            # dry run
+  node scripts/locations/import-coordinates.js --env=prod --file=GN250.csv --apply
+  ```
+
 ## hierarchy/ — district-role migration (PAV-218)
 
 - **`migrate-district-users.js`** — moves district staff onto the Landkreis
