@@ -342,6 +342,7 @@ async function isProjectInScope(strapi, user, projectId) {
 }
 
 module.exports = {
+  loadUserDetail,
   resolveScope,
   resolveUserScope,
   resolveUserAssignedLevels,

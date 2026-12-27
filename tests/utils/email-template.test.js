@@ -42,3 +42,20 @@ describe("buildEmailHtml", () => {
     );
   });
 });
+
+describe("language", () => {
+  const input = { bodyHtml: "<p>x</p>", cta: { label: "L", url: "https://a.de/1" } };
+
+  test("German stays the default and exactly as it was", () => {
+    const hash = require("crypto").createHash("sha256").update(buildEmailHtml(input)).digest("hex");
+    expect(hash).toBe("49e31cbf14a51a4a1333707ad204f412d1cdf2861b00a17e5965151ab9ae3751");
+    expect(buildEmailHtml({ ...input, language: "de" })).toBe(buildEmailHtml(input));
+  });
+
+  test("English has no German left", () => {
+    const html = buildEmailHtml({ ...input, language: "en" });
+    expect(html).toContain(">Hello,<");
+    expect(html).toContain("Thank you!");
+    expect(html).not.toMatch(/Hallo|Falls der|Vielen Dank|automatisch/);
+  });
+});

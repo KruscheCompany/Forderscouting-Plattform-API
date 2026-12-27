@@ -8,6 +8,7 @@ const {
   projectScopeClause,
 } = require("../../../utils/scope-resolver");
 const { ROLES, isAdmin, isMunicipalLeader } = require("../../../utils/roles");
+const { isIdeaFile, mayOpenFile } = require("../../guest-idea/access");
 /**
  *  user-detail controller
  */
@@ -818,7 +819,7 @@ module.exports = createCoreController(
       const hasEditRole = await strapi
         .controller(`api::${type}.${type}`)
         .hasEditRole(ctx);
-      if (hasEditRole) {
+      if (hasEditRole && !(await isIdeaFile(strapi, id))) {
         const fileData = await strapi.plugins["upload"].services.upload.findOne(
           id
         );
@@ -1181,8 +1182,9 @@ module.exports = createCoreController(
     },
     async getFileAsPDF(ctx) {
       const token = ctx.request.query.token || ctx.request.header.authorization.split(" ")[1];
+      let userId;
       try {
-        await strapi.service("plugin::users-permissions.jwt").verify(token);
+        ({ id: userId } = await strapi.service("plugin::users-permissions.jwt").verify(token));
       } catch (error) {
         return ctx.unauthorized(t(ctx, "Ungültiges Token"));
       }
@@ -1193,7 +1195,9 @@ module.exports = createCoreController(
       const { id } = ctx.params;
 
       const document = await strapi.plugins.upload.services.upload.findOne(id);
-      if (document == null) return ctx.notFound(t(ctx, "Datei nicht gefunden"));
+      if (document == null || !(await mayOpenFile(strapi, userId, document.id))) {
+        return ctx.notFound(t(ctx, "Datei nicht gefunden"));
+      }
 
       const filename = document.hash + document.ext;
       const uploadsDir = path.join(__dirname, "../../../../public/uploads/");

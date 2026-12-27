@@ -88,6 +88,10 @@
       "relation": "manyToMany",
       "target": "api::landkreis.landkreis",
       "mappedBy": "municipalities"
+    },
+    "guestIdeasEnabled": {
+      "type": "boolean",
+      "default": false
     }
   }
 }
