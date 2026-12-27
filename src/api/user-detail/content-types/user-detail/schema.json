@@ -91,6 +91,9 @@
     },
     "mapSettings": {
       "type": "json"
+    },
+    "preferences": {
+      "type": "json"
     }
   }
 }
