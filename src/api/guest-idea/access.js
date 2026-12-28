@@ -68,7 +68,7 @@ async function mayOpenFile(strapi, userId, fileId) {
   const user = await strapi.db
     .query("plugin::users-permissions.user")
     .findOne({ where: { id: userId }, populate: { role: true } });
-  return Boolean(user && (await findIdeaFor(strapi, user, ideaId)));
+  return Boolean(user && !user.blocked && (await findIdeaFor(strapi, user, ideaId)));
 }
 
 module.exports = { IDEA_UID, MESSAGE_UID, municipalityIdOf, ideaFilterFor, findIdeaFor, leadersOf, isFeatureOn, isIdeaFile, mayOpenFile };
