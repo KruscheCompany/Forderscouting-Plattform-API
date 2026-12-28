@@ -87,3 +87,8 @@ test("a file that belongs to no idea is served as before", async () => {
 test("a token of a deleted user opens no idea file", async () => {
   expect(await request(4711)).toBe("notFound");
 });
+
+test("a blocked account with a token that is still valid opens no idea file", async () => {
+  fake.user(5).blocked = true;
+  expect(await request(5)).toBe("notFound");
+});
