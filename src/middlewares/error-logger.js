@@ -7,6 +7,7 @@
 // covers controllers that answer with ctx.badRequest()/ctx.forbidden()/... and
 // never throw.
 const { errors } = require("@strapi/utils");
+const { redactUrl } = require("../utils/redact");
 
 module.exports = (config, { strapi }) => {
   const context = (ctx) => ({
@@ -15,7 +16,7 @@ module.exports = (config, { strapi }) => {
     userId: ctx.state.user?.id,
     role: ctx.state.user?.role?.type,
     method: ctx.method,
-    path: ctx.path,
+    path: redactUrl(ctx.path),
   });
 
   return async (ctx, next) => {

@@ -15,8 +15,20 @@ const FILE = { id: 50, hash: "plan", ext: ".docx" };
 let fake;
 let idea;
 let links;
+let jwt;
 
-// Tokens in these tests are "token-<user id>".
+// Stands in for Strapi's jwt service: same calls, 8h unless told otherwise, no signature.
+const UNIT_MS = { m: 60 * 1000, h: 60 * 60 * 1000 };
+const createJwtService = () => ({
+  issue: (payload, { expiresIn = "8h" } = {}) =>
+    Buffer.from(JSON.stringify({ ...payload, exp: Date.now() + parseInt(expiresIn, 10) * UNIT_MS[expiresIn.slice(-1)] })).toString("base64url"),
+  verify: async (token) => {
+    const payload = token && JSON.parse(Buffer.from(token, "base64url"));
+    if (!payload || payload.exp < Date.now()) throw new Error("Invalid token.");
+    return payload;
+  },
+});
+
 beforeEach(() => {
   fake = createFakeStrapi();
   idea = fake.addIdea();
@@ -27,13 +39,9 @@ beforeEach(() => {
         table === "files_related_morphs" && links.find((l) => Object.entries(clause).every(([k, v]) => l[k] === v)),
     }),
   });
+  jwt = createJwtService();
   mockStrapi = Object.assign(fake.strapi, {
-    service: () => ({
-      verify: async (token) => {
-        if (!/^token-\d+$/.test(token)) throw new Error("bad token");
-        return { id: Number(token.slice(6)) };
-      },
-    }),
+    service: () => jwt,
     plugins: { upload: { services: { upload: { findOne: async (id) => (Number(id) === 50 ? FILE : null) } } } },
   });
   const { query } = mockStrapi.db;
@@ -47,25 +55,25 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
-const request = async (userId, { inQuery = false } = {}) => {
-  const token = `token-${userId}`;
-  const ctx = {
-    params: { id: "50" },
-    state: {},
-    request: {
-      query: inQuery ? { token } : {},
-      header: { authorization: inQuery ? "Bearer token-9" : `Bearer ${token}` },
-      headers: {},
-    },
-    notFound: jest.fn(() => "notFound"),
-    unauthorized: jest.fn(() => "unauthorized"),
-    throw: (status) => {
-      throw new Error(String(status));
-    },
-  };
+const makeCtx = ({ id = "50", query = {}, authorization, user }) => ({
+  params: { id },
+  state: { user },
+  request: { query, header: { authorization }, headers: {} },
+  notFound: jest.fn(() => "notFound"),
+  unauthorized: jest.fn(() => "unauthorized"),
+  throw: (status) => {
+    throw new Error(String(status));
+  },
+});
+
+const open = async (options) => {
+  const ctx = makeCtx(options);
   const result = await controller.getFileAsPDF(ctx);
   return result === "notFound" || result === "unauthorized" ? result : ctx.body;
 };
+const loginToken = (userId) => jwt.issue({ id: userId });
+const request = (userId) => open({ authorization: `Bearer ${loginToken(userId)}` });
+const fileToken = (userId, id = "50") => controller.createFileToken(makeCtx({ id, user: userId && { id: userId } }));
 
 test.each([[5, "PDF"], [6, "PDF"], [9, "PDF"], [15, "notFound"], [16, "notFound"], [1, "notFound"]])(
   "file of an idea, user %i -> %s",
@@ -74,9 +82,55 @@ test.each([[5, "PDF"], [6, "PDF"], [9, "PDF"], [15, "notFound"], [16, "notFound"
   }
 );
 
-test("the token in the query decides, not another one in the header", async () => {
-  expect(await request(15, { inQuery: true })).toBe("notFound");
-  expect(await request(5, { inQuery: true })).toBe("PDF");
+test("a file token opens its file", async () => {
+  const { token } = await fileToken(5);
+  expect(await open({ query: { token } })).toBe("PDF");
+});
+
+test("a file token opens no other file", async () => {
+  const { token } = await fileToken(5);
+  expect(await open({ id: "51", query: { token } })).toBe("unauthorized");
+});
+
+test("a file token stops working after a few minutes", async () => {
+  const { token } = await fileToken(5);
+  const now = Date.now();
+  jest.spyOn(Date, "now").mockReturnValue(now + 6 * 60 * 1000);
+  expect(await open({ query: { token } })).toBe("unauthorized");
+});
+
+test("a file token is no login", async () => {
+  const { token } = await fileToken(5);
+  expect((await jwt.verify(token)).id).toBeUndefined();
+  expect(await open({ authorization: `Bearer ${token}` })).toBe("unauthorized");
+});
+
+test("a login token in the address is refused, even next to a valid one in the header", async () => {
+  const authorization = `Bearer ${loginToken(5)}`;
+  expect(await open({ query: { token: loginToken(5) }, authorization })).toBe("unauthorized");
+});
+
+test("a request without any token is refused", async () => {
+  expect(await open({})).toBe("unauthorized");
+});
+
+test("whoever may not open a file gets no token for it", async () => {
+  expect(await fileToken(15)).toBe("notFound");
+  expect(await fileToken(5, "51")).toBe("notFound");
+  expect(await fileToken(undefined)).toBe("unauthorized");
+});
+
+test("the token decides again on opening: a user blocked in the meantime gets nothing", async () => {
+  const { token } = await fileToken(5);
+  fake.user(5).blocked = true;
+  expect(await open({ query: { token } })).toBe("notFound");
+});
+
+test("whoever may open files as PDF needs no further permission for a file token", () => {
+  const { routes } = require("../../../../src/api/user-detail/routes/custom-user-details");
+  const route = routes.find(({ handler }) => handler === "user-detail.createFileToken");
+  expect(route).toMatchObject({ method: "POST", path: "/file/:id/token" });
+  expect(route.config.auth.scope).toEqual(["api::user-detail.user-detail.getFileAsPDF"]);
 });
 
 test("a file that belongs to no idea is served as before", async () => {

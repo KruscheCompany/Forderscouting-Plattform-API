@@ -135,11 +135,11 @@ Below is an explanation of each environment variable:
 - **`EC_DEF_FROM`**  
   The default "From" email address for the emailing center functionality.
 
-- **`SLACK_HOOK_URL`**  
-  The webhook URL for Slack integration. Used to send notifications to Slack channels.
+- **`TEAMS_HOOK_URL`**  
+  The webhook URL of the Microsoft Teams channel that receives error notifications from Sentry.
 
-- **`SLACK_HOOK_PASS`**  
-  The password or token for authenticating with the Slack webhook.
+- **`SENTRY_WEBHOOK_SECRET`**  
+  The Client Secret of the Sentry internal integration. Used to verify that an error notification really comes from Sentry.
 
 ---
 

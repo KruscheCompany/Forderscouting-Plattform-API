@@ -53,5 +53,13 @@ module.exports = {
       path: "/file/:id",
       handler: "user-detail.getFileAsPDF",
     },
+    {
+      method: "POST",
+      path: "/file/:id/token",
+      handler: "user-detail.createFileToken",
+      // Whoever may open files may get a token for one, so no role needs a
+      // permission of its own.
+      config: { auth: { scope: ["api::user-detail.user-detail.getFileAsPDF"] } },
+    },
   ],
 };

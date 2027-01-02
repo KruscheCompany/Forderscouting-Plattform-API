@@ -6,6 +6,7 @@
 // whole session - without a separate DB query. See
 // docs/LOGGING_EXPANSION_PLAN.md Phases 1 and 3.
 const crypto = require("crypto");
+const { redactUrl } = require("../utils/redact");
 
 module.exports = (config, { strapi }) => {
   return async (ctx, next) => {
@@ -25,13 +26,13 @@ module.exports = (config, { strapi }) => {
       const durationMs = Date.now() - start;
       const user = ctx.state.user;
 
-      strapi.log.http(`${ctx.method} ${ctx.url} (${durationMs}ms) ${ctx.status}`, {
+      strapi.log.http(`${ctx.method} ${redactUrl(ctx.url)} (${durationMs}ms) ${ctx.status}`, {
         requestId,
         sessionId,
         userId: user ? user.id : undefined,
         role: user?.role?.type,
         method: ctx.method,
-        path: ctx.path,
+        path: redactUrl(ctx.path),
         status: ctx.status,
         durationMs,
       });
