@@ -817,3 +817,36 @@ describe("deleting an account", () => {
     expect(touched).toEqual([DETAIL, "api::request.request", "api::watchlist.watchlist", USER]);
   });
 });
+
+describe("password rules", () => {
+  const setup = (method) => {
+    global.strapi = makeFakeStrapi();
+    const original = jest.fn(async () => "changed");
+    const { auth } = extend({ controllers: { auth: { callback: jest.fn(), [method]: original }, user: {} } }, {}).controllers;
+    const send = (password) => {
+      const ctx = { request: { headers: {}, body: { password } }, badRequest: jest.fn((message) => ({ badRequest: message })) };
+      return auth[method](ctx);
+    };
+    return { original, send };
+  };
+
+  describe.each(["resetPassword", "changePassword"])("%s", (method) => {
+    it.each(["Kurz1!", "ohnegross1!", "OhneZahl!", "OhneZeichen1"])("refuses %s", async (password) => {
+      const { original, send } = setup(method);
+      expect(await send(password)).toEqual({ badRequest: "Passwort muss alle Kriterien erfüllen" });
+      expect(original).not.toHaveBeenCalled();
+    });
+
+    it("accepts a password that meets all rules", async () => {
+      const { original, send } = setup(method);
+      expect(await send("Geheim12!")).toBe("changed");
+      expect(original).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves a missing password to Strapi's own check", async () => {
+      const { original, send } = setup(method);
+      await send(undefined);
+      expect(original).toHaveBeenCalledTimes(1);
+    });
+  });
+});

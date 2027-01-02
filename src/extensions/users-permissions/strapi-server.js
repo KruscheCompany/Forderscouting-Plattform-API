@@ -3,6 +3,7 @@ const crypto = require("crypto");
 const { buildEmailHtml, escapeHtml } = require("../../utils/email-template");
 const { pickAssignedLevels, validateUserLevels, resolveUserScope } = require("../../utils/scope-resolver");
 const { auditLog } = require("../../utils/audit-log");
+const { meetsPasswordRules } = require("../../utils/password-policy");
 const { ROLES, roleTypeOf, typeOfUser, canCreateRole, findRoleIdsByType } = require("../../utils/roles");
 
 const USER_UID = "plugin::users-permissions.user";
@@ -47,6 +48,17 @@ module.exports = (plugin, env) => {
       throw error;
     }
   };
+
+  for (const action of ["resetPassword", "changePassword"]) {
+    const original = plugin.controllers.auth[action];
+    plugin.controllers.auth[action] = async (ctx, next) => {
+      const password = ctx.request.body?.password;
+      if (typeof password === "string" && !meetsPasswordRules(password)) {
+        return ctx.badRequest(t(ctx, "passwordMustMeetCriteria"));
+      }
+      return original(ctx, next);
+    };
+  }
 
   const sanitizeOutput = (user) => {
     const {
