@@ -9,6 +9,7 @@ const {
 } = require("../../../utils/scope-resolver");
 const { ROLES, isAdmin, isMunicipalLeader } = require("../../../utils/roles");
 const { isIdeaFile, mayOpenFile } = require("../../guest-idea/access");
+const { issueFileToken, readerOfFile } = require("../../../utils/file-token");
 /**
  *  user-detail controller
  */
@@ -1180,14 +1181,19 @@ module.exports = createCoreController(
         },
       });
     },
-    async getFileAsPDF(ctx) {
-      const token = ctx.request.query.token || ctx.request.header.authorization.split(" ")[1];
-      let userId;
-      try {
-        ({ id: userId } = await strapi.service("plugin::users-permissions.jwt").verify(token));
-      } catch (error) {
-        return ctx.unauthorized(t(ctx, "Ungültiges Token"));
+    async createFileToken(ctx) {
+      // The public role may open files too, with a token.
+      const { user } = ctx.state;
+      if (!user) return ctx.unauthorized(t(ctx, "Ungültiges Token"));
+      const document = await strapi.plugins.upload.services.upload.findOne(ctx.params.id);
+      if (document == null || !(await mayOpenFile(strapi, user.id, document.id))) {
+        return ctx.notFound(t(ctx, "Datei nicht gefunden"));
       }
+      return { token: issueFileToken(strapi, document.id, user.id) };
+    },
+    async getFileAsPDF(ctx) {
+      const userId = await readerOfFile(strapi, ctx);
+      if (!userId) return ctx.unauthorized(t(ctx, "Ungültiges Token"));
       const fs = require("fs");
       const path = require("path");
       const axios = require("axios");
