@@ -1,3 +1,5 @@
+const { scrubSentryEvent } = require("../src/utils/redact");
+
 module.exports = ({ env }) => ({
   'users-permissions': {
     config: {
@@ -51,6 +53,7 @@ module.exports = ({ env }) => ({
       sendMetadata: true,
       init: {
         environment: env("APP_ENV"),
+        beforeSend: scrubSentryEvent,
       },
     },
   },
